@@ -2106,10 +2106,11 @@ document.addEventListener('input',e=>{const tr=e.target.closest&&e.target.closes
     const a=document.getElementById('edSumTot'),t=document.getElementById('edSumTxt');if(a)a.textContent=money(tot);if(t)t.textContent=`รวม ${n} รายการ `+Object.entries(fs).map(([f,v])=>`· ${f} ${money(v)}`).join(' ')}
   if(e.target.id==='staffSearch'){UI.staffQ=e.target.value;const pos=e.target.selectionStart;render();const x=document.getElementById('staffSearch');x.focus();x.setSelectionRange(pos,pos);return}
   if(e.target.id==='qcRes'){const v=e.target.value.trim(),cl=v?classify(v):'';const b=document.getElementById('qcSendBox');if(b)b.style.display=v?'':'none';const sl=document.getElementById('qcSendLbl');if(sl)sl.textContent=cl==='signed'?'ส่งหัวหน้าหน่วยบริหารทั่วไปแล้ว เมื่อวันที่ (ไม่ส่งคืนผู้รับผิดชอบ)':cl==='fix'?'ส่งกลับให้ผู้รับผิดชอบแก้ไขแล้ว เมื่อวันที่':'ส่งคืนผู้รับผิดชอบแล้ว เมื่อวันที่ (ยังไม่ส่งให้เอาติ๊กออก)';const ab=document.getElementById('qcAreaBox');if(ab){ab.style.display=cl==='fix'?'':'none';const g=cl==='fix'?guessAreas(v):[];document.querySelectorAll('.qcArea').forEach(x=>x.checked=g.includes(x.value))}const l=document.getElementById('qcDateLbl');if(l)l.textContent=cl==='signed'?'วันที่ลงนาม':'วันที่ตรวจ'}
-  if(e.target.id==='chkSearch'){if(e.isComposing)return;chkSearchNow(e.target.value)}});
-/* ค้นหาโครงการ: อัปเดตเฉพาะรายการ ไม่สร้างช่องค้นหาใหม่ (แป้นพิมพ์มือถือที่พิมพ์ไทยแบบเดาคำ จะไม่หลุด) */
+  if(e.target.id==='chkSearch'){chkSearchNow(e.target.value)}});
+/* ค้นหาโครงการ: อัปเดตรายการทุกครั้งที่พิมพ์ (รวมระหว่างแป้นพิมพ์มือถือเดาคำ) โดยไม่สร้างช่องค้นหาใหม่ ตัวอักษรจึงไม่หลุด */
 function chkSearchNow(v){UI.chkSearch=v;const r=document.getElementById('chkResults');if(r)r.innerHTML=chkTable(chkFiltered());else render()}
 document.addEventListener('compositionend',e=>{if(e.target.id==='chkSearch')chkSearchNow(e.target.value)});
+document.addEventListener('keyup',e=>{if(e.target.id==='chkSearch'&&e.target.value!==UI.chkSearch)chkSearchNow(e.target.value)});
 document.addEventListener('search',e=>{if(e.target.id==='chkSearch')chkSearchNow(e.target.value)},true);
 document.addEventListener('input',e=>{const el=e.target;if(el.classList&&el.classList.contains('money')){const v=el.value,c=v.replace(/[^\d.,-]/g,'');if(c!==v)el.value=c}},true);
 document.addEventListener('focusout',e=>{const el=e.target;if(el.classList&&el.classList.contains('money')&&el.value.trim()!==''){el.value=money(r2(num(el.value)))}});
