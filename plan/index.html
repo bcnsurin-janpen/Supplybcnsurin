@@ -62,9 +62,9 @@ table.t tr.sum td{font-weight:700;background:#f0f2ee}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .link{color:var(--brand);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 /* modal */
-.modal-back{position:fixed;inset:0;background:rgba(20,30,25,.45);display:flex;align-items:flex-start;justify-content:center;padding:28px 12px;overflow:auto;z-index:50}
-.modal{background:#fff;border-radius:12px;width:min(1180px,100%);box-shadow:0 10px 40px rgba(0,0,0,.25)}
-.modal.narrow{width:min(640px,100%)}
+.modal-back{position:fixed;top:0;right:0;bottom:0;left:0;-webkit-overflow-scrolling:touch;background:rgba(20,30,25,.45);display:flex;align-items:flex-start;justify-content:center;padding:28px 12px;overflow:auto;z-index:50}
+.modal{background:#fff;border-radius:12px;width:100%;max-width:1180px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.modal.narrow{max-width:640px}
 .modal .mh{display:flex;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);gap:10px}
 .modal .mh h3{margin:0;flex:1}
 .modal .mb{padding:14px 18px;max-height:calc(100vh - 170px);overflow:auto}
@@ -74,7 +74,7 @@ table.t tr.sum td{font-weight:700;background:#f0f2ee}
 .field input,.field select,.field textarea{width:100%}
 .field input[type=checkbox]{width:auto}
 table.items{min-width:1240px}
-.modal{width:min(1340px,100%)}
+.modal{max-width:1340px}
 .dthint{font-size:12px;color:var(--muted);margin-left:4px;white-space:nowrap}
 table.items td{padding:3px 4px}
 table.items input,table.items select{width:100%}
@@ -87,7 +87,9 @@ tr.cancelled td{opacity:.5;text-decoration:line-through}
 .toast.on{opacity:1}
 .notice{background:var(--warn-bg);border:1px solid #ecd9a0;border-radius:8px;padding:8px 12px;margin-bottom:12px}
 .chk-round{display:grid;grid-template-columns:150px 1fr auto;gap:6px;align-items:center;margin-bottom:4px}
-@media (max-width:700px){main{padding:12px}.chk-round{grid-template-columns:1fr}}
+@media (max-width:700px){main{padding:12px}.chk-round{grid-template-columns:1fr}
+  .modal-back{padding:0}.modal{border-radius:0;min-height:100%}.modal .mb{max-height:none;overflow-x:auto}
+  .modal .mh{position:sticky;top:0;background:#fff;z-index:2}.filters{flex-wrap:wrap}}
 /* print */
 #print{display:none}
 @media print{
@@ -595,19 +597,26 @@ function vDash(){
 function rowBar(f,b,u,bold){const pct=b?u/b*100:0;return `<tr class="${bold?'sum':''}"><td>${esc(f)}</td><td class="n">${money(b)}</td><td class="n">${money(u)}</td><td class="n">${money(b-u)}</td><td><div class="row"><div class="bar grow"><i class="${pct>100?'over':''}" style="width:${Math.min(100,pct)}%"></i></div><span class="small">${pct.toFixed(1)}%</span></div></td></tr>`}
 
 /* ================= view: check ================= */
-function vCheck(){
+function chkFiltered(){
   let ps=fyProjects();
-  const f=UI.chkFilter,q=UI.chkSearch.trim();
+  const f=UI.chkFilter,q=UI.chkSearch.trim().replace(/\s+/g,' ').toLowerCase();
   if(f!=='all')ps=ps.filter(p=>pStatus(p)===f);
-  if(q)ps=ps.filter(p=>(p.name+ownerText(p)+p.unit+p.code).includes(q));
+  if(q)ps=ps.filter(p=>((p.name||'')+' '+ownerText(p)+' '+(p.unit||'')+' '+(p.code||'')).replace(/\s+/g,' ').toLowerCase().includes(q));
+  return ps;
+}
+function vCheck(){
+  const ps=chkFiltered();
   return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">ทะเบียนตรวจโครงการ ปีงบประมาณ ${FY}</h2>
     <button class="btn" data-act="copyPrev">คัดลอกโครงการจากปีก่อน</button>
     <button class="btn pri" data-act="newProject">+ รับโครงการเข้าตรวจ</button></div>
   <div class="filters">
-    <input type="text" id="chkSearch" placeholder="ค้นหาชื่อโครงการ / ผู้รับผิดชอบ / รหัส" value="${esc(UI.chkSearch)}" style="min-width:280px">
+    <input type="search" id="chkSearch" placeholder="ค้นหาชื่อโครงการ / ผู้รับผิดชอบ / รหัส" value="${esc(UI.chkSearch)}" style="min-width:0;flex:1 1 240px" autocomplete="off">
     ${[['all','ทั้งหมด'],...Object.entries(STATUS).map(([k,v])=>[k,v[0]])].map(([k,t])=>`<button class="btn sm ${UI.chkFilter===k?'pri':''}" data-filter="${k}">${t} (${k==='all'?fyProjects().length:fyProjects().filter(p=>pStatus(p)===k).length})</button>`).join('')}
   </div>
-  ${ps.length?`<table class="t"><tr><th>ที่</th><th>วันที่ส่งตรวจ</th><th>โครงการ</th><th>ผู้รับผิดชอบ</th><th class="n">รายการ</th><th class="n">งบประมาณ</th><th>ผลการตรวจล่าสุด</th><th>สถานะ</th><th>แผน</th><th></th></tr>
+  <div id="chkResults">${chkTable(ps)}</div>`;
+}
+function chkTable(ps){
+  return `${ps.length?`<table class="t"><tr><th>ที่</th><th>วันที่ส่งตรวจ</th><th>โครงการ</th><th>ผู้รับผิดชอบ</th><th class="n">รายการ</th><th class="n">งบประมาณ</th><th>ผลการตรวจล่าสุด</th><th>สถานะ</th><th>แผน</th><th></th></tr>
   ${ps.map(p=>{const st=pStatus(p);const last=p.checks[p.checks.length-1];const w=autoCheck(p).filter(x=>x[0]!=='info');
     return `<tr><td>${p.seq||''}</td><td class="small">${thDate(p.submitDate)}</td>
     <td><span class="link" data-act="editProject" data-id="${p.id}">${esc(p.name)}</span>${p.code?`<div class="small muted">${esc(p.code)}</div>`:''}${w.length&&st!=='cancel'?`<div class="small" style="color:var(--warn);margin-top:2px">ระบบพบ ${w.length} จุดที่ควรตรวจ:<ul class="warn-list" style="margin:2px 0 0">${w.slice(0,3).map(([t,m])=>`<li class="${t}">${esc(m)}</li>`).join('')}${w.length>3?`<li>…และอีก ${w.length-3} จุด (คลิกชื่อโครงการเพื่อดูทั้งหมด)</li>`:''}</ul></div>`:''}</td>
@@ -2097,7 +2106,11 @@ document.addEventListener('input',e=>{const tr=e.target.closest&&e.target.closes
     const a=document.getElementById('edSumTot'),t=document.getElementById('edSumTxt');if(a)a.textContent=money(tot);if(t)t.textContent=`รวม ${n} รายการ `+Object.entries(fs).map(([f,v])=>`· ${f} ${money(v)}`).join(' ')}
   if(e.target.id==='staffSearch'){UI.staffQ=e.target.value;const pos=e.target.selectionStart;render();const x=document.getElementById('staffSearch');x.focus();x.setSelectionRange(pos,pos);return}
   if(e.target.id==='qcRes'){const v=e.target.value.trim(),cl=v?classify(v):'';const b=document.getElementById('qcSendBox');if(b)b.style.display=v?'':'none';const sl=document.getElementById('qcSendLbl');if(sl)sl.textContent=cl==='signed'?'ส่งหัวหน้าหน่วยบริหารทั่วไปแล้ว เมื่อวันที่ (ไม่ส่งคืนผู้รับผิดชอบ)':cl==='fix'?'ส่งกลับให้ผู้รับผิดชอบแก้ไขแล้ว เมื่อวันที่':'ส่งคืนผู้รับผิดชอบแล้ว เมื่อวันที่ (ยังไม่ส่งให้เอาติ๊กออก)';const ab=document.getElementById('qcAreaBox');if(ab){ab.style.display=cl==='fix'?'':'none';const g=cl==='fix'?guessAreas(v):[];document.querySelectorAll('.qcArea').forEach(x=>x.checked=g.includes(x.value))}const l=document.getElementById('qcDateLbl');if(l)l.textContent=cl==='signed'?'วันที่ลงนาม':'วันที่ตรวจ'}
-  if(e.target.id==='chkSearch'){UI.chkSearch=e.target.value;const pos=e.target.selectionStart;render();const s=document.getElementById('chkSearch');s.focus();s.setSelectionRange(pos,pos)}});
+  if(e.target.id==='chkSearch'){if(e.isComposing)return;chkSearchNow(e.target.value)}});
+/* ค้นหาโครงการ: อัปเดตเฉพาะรายการ ไม่สร้างช่องค้นหาใหม่ (แป้นพิมพ์มือถือที่พิมพ์ไทยแบบเดาคำ จะไม่หลุด) */
+function chkSearchNow(v){UI.chkSearch=v;const r=document.getElementById('chkResults');if(r)r.innerHTML=chkTable(chkFiltered());else render()}
+document.addEventListener('compositionend',e=>{if(e.target.id==='chkSearch')chkSearchNow(e.target.value)});
+document.addEventListener('search',e=>{if(e.target.id==='chkSearch')chkSearchNow(e.target.value)},true);
 document.addEventListener('input',e=>{const el=e.target;if(el.classList&&el.classList.contains('money')){const v=el.value,c=v.replace(/[^\d.,-]/g,'');if(c!==v)el.value=c}},true);
 document.addEventListener('focusout',e=>{const el=e.target;if(el.classList&&el.classList.contains('money')&&el.value.trim()!==''){el.value=money(r2(num(el.value)))}});
 document.addEventListener('click',e=>{const el=e.target;if(el&&el.tagName==='INPUT'&&(el.type==='date'||el.type==='month')&&!el.disabled&&el.showPicker){try{el.showPicker()}catch(_){}}});
