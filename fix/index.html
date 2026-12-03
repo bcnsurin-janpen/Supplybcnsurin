@@ -39,6 +39,17 @@ body{margin:0;background:var(--slate-100);color:var(--slate-800);}
 .tab-btn{background:none;border:none;padding:11px 12px;font-size:13px;color:var(--slate-500);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;display:flex;align-items:center;gap:6px;}
 .tab-btn.active{color:var(--teal-800);font-weight:600;border-bottom-color:var(--teal-700);}
 .tab-btn:hover{color:var(--teal-700);}
+/* สีแท็บตามสิทธิ์ (3 ธ.ค. 69): พื้นอ่อน ตัวหนังสือเข้ม แท็บที่เลือกพื้นเข้มขึ้น + ขีดล่างหนา */
+.tabs{gap:4px;padding-top:6px;}
+.tab-btn[class*="tab-c-"]{border-radius:8px 8px 0 0;border-bottom-width:3px;color:var(--tc);background:var(--tb);}
+.tab-btn[class*="tab-c-"]:hover{color:var(--tc);filter:brightness(.97);}
+.tab-btn[class*="tab-c-"].active{background:var(--ta);border-bottom-color:var(--tl);color:var(--tc);font-weight:700;}
+.tab-c-requester{--tb:#fdeeee;--ta:#fbd5d5;--tl:#dc2626;--tc:#991b1b;}
+.tab-c-central{--tb:#fff3e6;--ta:#fed7aa;--tl:#ea580c;--tc:#9a3412;}
+.tab-c-writer{--tb:#fefbe3;--ta:#fdeca0;--tl:#ca8a04;--tc:#854d0e;}
+.tab-c-technician{--tb:#e6f2ea;--ta:#c3e3cd;--tl:#166534;--tc:#14532d;}
+.tab-c-warehouse,.tab-c-assets{--tb:#f1faea;--ta:#d9f2c4;--tl:#65a30d;--tc:#3f6212;}
+.tab-c-dashboard{--tb:#e9f6fc;--ta:#c4e7f7;--tl:#0284c7;--tc:#075985;}
 
 .body{padding:18px;}
 .grid{display:grid;gap:18px;}
@@ -408,7 +419,7 @@ function renderShell() {
     '<div class="tabs" id="tabsRow"></div><div class="body" id="viewBody"></div>' + footerHTML() + '<div id="modalRoot"></div><div id="toastRoot"></div>';
   renderTabs(); renderView();
 }
-function renderTabs() { $("tabsRow").innerHTML = visibleTabs().map(function (r) { return '<button class="tab-btn ' + (ROLE === r.id ? "active" : "") + '" onclick="setRole(\'' + r.id + '\')">' + r.icon + " " + r.label + "</button>"; }).join(""); }
+function renderTabs() { $("tabsRow").innerHTML = visibleTabs().map(function (r) { return '<button class="tab-btn ' + (r.id !== "admin" ? "tab-c-" + r.id + " " : "") + (ROLE === r.id ? "active" : "") + '" onclick="setRole(\'' + r.id + '\')">' + r.icon + " " + r.label + "</button>"; }).join(""); }
 function setRole(role) { ROLE = role; IDENTITY = ""; renderTabs(); renderView(); window.scrollTo(0, 0); }
 function readonlyBanner(label) { return '<div class="readonly-banner">👁️ คุณกำลังดูขั้นตอนนี้แบบอ่านอย่างเดียว — ต้องมีสิทธิ์ "' + esc(label) + '" (หรือเป็นผู้ดูแลระบบ) จึงจะดำเนินการในขั้นนี้ได้</div>'; }
 function renderView() {
