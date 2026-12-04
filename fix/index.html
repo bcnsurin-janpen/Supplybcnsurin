@@ -407,7 +407,7 @@ async function afterLogin() {
   if (!ack) return privacyGate(em);
   ME = boot.me; SET = boot.settings || {}; RESP = boot.responsible || {}; rememberEmail(em);
   try { REQS = await rpc("fix_list"); } catch (e) { REQS = []; }
-  ROLE = "requester"; renderShell(); startPoll();
+  ROLE = "requester"; renderShell(); startPoll(); openDeepLink(); loadSurvey();
 }
 async function logout() { stopPoll(); await sb.auth.signOut(); ME = null; REQS = []; PRINT_REP = null; ASSETS = null; SET = {}; RESP = {}; MEMBERS = []; EXPANDED = null; ASSIGN_PICKS = {}; IDENTITY = ""; ROLE = "requester"; closeGate(); showLogin(); }
 function startPoll() { stopPoll(); pollT = setInterval(function () { if (!document.hidden && !document.querySelector(".modal-overlay") && ME) reload(true); }, 30000); }
@@ -420,13 +420,35 @@ function renderShell() {
   renderTabs(); renderView();
 }
 function renderTabs() { $("tabsRow").innerHTML = visibleTabs().map(function (r) { return '<button class="tab-btn ' + (r.id !== "admin" ? "tab-c-" + r.id + " " : "") + (ROLE === r.id ? "active" : "") + '" onclick="setRole(\'' + r.id + '\')">' + r.icon + " " + r.label + "</button>"; }).join(""); }
+var DEEP_NO = (function () { try { return new URLSearchParams(location.search).get("no") || ""; } catch (e) { return ""; } })();
+/* สแกน QR ในใบส่งซ่อม: เลือกแท็บตามขั้นตอนงานที่ผู้สแกนมีสิทธิ์ทำ แล้วเลื่อนไปที่ใบนั้น */
+function deepTab(r) {
+  var s = r.status, g = s === "new" ? "dispatcher" : s === "assigned" ? "writer" : ["writer_sent", "tech_received", "tech_inspected", "tech_final_repair"].indexOf(s) >= 0 ? "technician" : ["tech_done", "warehouse_in_progress"].indexOf(s) >= 0 ? "warehouse" : "";
+  var t = { dispatcher: "central", writer: "writer", technician: "technician", warehouse: "warehouse" }[g];
+  return t && canAct(g) ? t : "requester";
+}
+function openDeepLink() {
+  if (!DEEP_NO) return; var no = String(DEEP_NO).replace(/-/g, "/"); DEEP_NO = "";
+  try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+  var r = REQS.find(function (x) { return x.requestNo === no; });
+  if (!r) { showToast("ไม่พบใบแจ้งซ่อม " + no + " ในรายการที่คุณมีสิทธิ์ดู", true); return; }
+  ROLE = deepTab(r); EXPANDED = r.id; renderTabs(); renderView();
+  setTimeout(function () {
+    var el = Array.prototype.find.call(document.querySelectorAll("#viewBody .req-title"), function (x) { return x.textContent.indexOf(no) === 0; });
+    if (!el) { viewJobDetail(r.id); return; }
+    var box = el.closest(".assign-row,.req-row,.card-item") || el.parentElement.parentElement || el;
+    box.scrollIntoView({ behavior: "smooth", block: "center" }); box.style.outline = "3px solid #f59e0b"; box.style.borderRadius = "10px";
+    setTimeout(function () { box.style.outline = ""; }, 6000);
+    showToast("ใบแจ้งซ่อม " + no + " — " + (STATUS[r.status] || STATUS.new).label);
+  }, 300);
+}
 function setRole(role) { ROLE = role; IDENTITY = ""; renderTabs(); renderView(); window.scrollTo(0, 0); }
 function readonlyBanner(label) { return '<div class="readonly-banner">👁️ คุณกำลังดูขั้นตอนนี้แบบอ่านอย่างเดียว — ต้องมีสิทธิ์ "' + esc(label) + '" (หรือเป็นผู้ดูแลระบบ) จึงจะดำเนินการในขั้นนี้ได้</div>'; }
 function renderView() {
   var body = $("viewBody"); if (!body) return;
   if (!visibleTabs().some(function (r) { return r.id === ROLE; })) ROLE = "requester";
   var f = { requester: requesterHTML, central: centralHTML, writer: writerHTML, technician: technicianHTML, warehouse: warehouseHTML, assets: assetsHTML, dashboard: dashboardHTML, admin: adminHTML }[ROLE];
-  body.innerHTML = f();
+  body.innerHTML = surveyBanner() + f();
   if (ROLE === "requester") { refreshReqList(); bindRequesterForm(); loadAssets(); }
   if (ROLE === "assets") { ASSET_SHOWN = 300; loadAssets().then(refreshAssetList); }
   if (ROLE === "admin") loadAdminTab();
@@ -543,6 +565,7 @@ async function openPrintForm(id) {
   PF.can = can; pfMatRender();
   Array.prototype.forEach.call(document.querySelectorAll("[data-pft]"), function (el) { if (!can.header) el.disabled = true; el.addEventListener("change", function () { var k = el.getAttribute("data-pft"); PF.v.types = PF.v.types.filter(function (x) { return x !== k; }); if (el.checked) PF.v.types.push(k); pfRender(); }); });
   pfRender(); pfFontReady().then(function () { if (PF && PF.id === id) pfRender(); });
+  qrLib().then(function () { if (PF && PF.id === id) pfRender(); }).catch(function () {});
 }
 function pfMatRender() {
   var box = $("pfMat"); if (!box) return; var can = PF.can || {}, M = PF.v.materials;
@@ -615,7 +638,8 @@ function pfFormHTML() {
   var S = pfSigners(), sz = pfSignPt(), sg = { c: 1, sz: sz, nd: 1 };  /* nd = ไม่ใส่เป็นกล่องข้อความใน Word (Word แทนที่ข้อความในแบบฟอร์มเอง) */
   var fit = function (t, mm) { var w = pfW(t); return w ? Math.min(sz, sz * cap(mm * 0.85, sz / PF_SCALE) / w) : sz; };  /* ข้อความยาวเกินช่อง: ลดขนาดให้พอดี */
   var tick = function (x, on) { if (PF_COLLECT && on) PF_COLLECT.push({ tick: x }); return on ? '<div class="pfo pf-tick" style="left:' + x + 'mm;top:29.2mm">✓</div>' : ""; };
-  return '<div class="pf-page"><img class="pf-bg" src="' + PF_BG + '" alt="">' + at(10, 5.6, "เลขแจ้งซ่อม " + (PF.r.requestNo || "")) +
+  return '<div class="pf-page"><img class="pf-bg" src="' + PF_BG + '" alt="">' + at(10, 3.4, "เลขแจ้งซ่อม " + (PF.r.requestNo || "")) + pfQrSvg(pfQrUrl(PF.r.requestNo), 10, 8.6, 13.5) +
+    (PF.r.requestNo && window.qrcode ? at(24.6, 13.2, "สแกนเพื่อเปิดใบนี้ในระบบ", { sz: 10 * PF_SCALE }) : "") +
     at(142.3, 23.4, d.docDay, { c: 1 }) + at(168.2, 23.4, d.docMonth, { c: 1 }) + at(196.2, 23.4, d.docYear, { c: 1 }) +
     tick(31.6, T.material) + tick(67.0, T.building) + tick(109.4, T.improve) + tick(146.4, T.other) + at(160, 28.9, d.typeOther, { w: 40 }) +
     at(45, 39.2, d.unit, { w: 82 }) +
@@ -630,6 +654,33 @@ function pfFormHTML() {
     at(159.3, 205.0, S.deputyName ? "(" + S.deputyName + ")" : "", sg) + at(160.0, 210.6, S.deputyPos, sg) +
     at(85, 243.8, S.directorName, { sz: fit(S.directorName, 46), w: 47, tc: 1 }) + at(81, 249.4, S.directorPos, { sz: fit(S.directorPos, 58), w: 59, tc: 1 }) + "</div>";
 }
+/* QR ในใบส่งซ่อม: สแกนแล้วเปิดใบแจ้งซ่อมใบนั้นในระบบ (ต้องเข้าสู่ระบบด้วยบัญชีของตนเอง ระบบพาไปแท็บตามขั้นตอนงาน) */
+function pfQrUrl(no) { return no ? location.origin + location.pathname + "?no=" + encodeURIComponent(String(no).replace(/\//g, "-")) : ""; }
+function pfQrMatrix(text) {
+  if (!text || !window.qrcode) return null;
+  try { var q = window.qrcode(0, "M"); q.addData(text); q.make(); var n = q.getModuleCount(), m = [];
+    for (var r = 0; r < n; r++) { m.push([]); for (var c = 0; c < n; c++) m[r].push(q.isDark(r, c)); } return m; } catch (e) { return null; }
+}
+function pfQrSvg(text, x, y, mm) {
+  var m = pfQrMatrix(text); if (!m) return ""; var n = m.length, d = "";
+  for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (m[r][c]) d += "M" + c + " " + r + "h1v1h-1z";
+  return '<svg style="position:absolute;left:' + x + "mm;top:" + y + "mm;width:" + mm + "mm;height:" + mm + 'mm" viewBox="0 0 ' + n + " " + n + '" shape-rendering="crispEdges" aria-label="QR ใบแจ้งซ่อม"><path d="' + d + '" fill="#000"/></svg>';
+}
+function pfQrPng(text) {  /* ภาพ PNG (base64) สำหรับไฟล์ Word */
+  var m = pfQrMatrix(text); if (!m) return ""; var n = m.length, k = 10, cv = document.createElement("canvas"); cv.width = cv.height = n * k;
+  var g = cv.getContext && cv.getContext("2d"); if (!g) return ""; g.fillStyle = "#fff"; g.fillRect(0, 0, n * k, n * k); g.fillStyle = "#000";
+  for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (m[r][c]) g.fillRect(c * k, r * k, k, k);
+  return cv.toDataURL("image/png").split(",")[1] || "";
+}
+function pfDocPic(xmm, ymm, mm) {
+  var E = function (v) { return Math.round(v * 36000); }, S = E(mm), A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+  return '<w:r><w:rPr><w:noProof/></w:rPr><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251960000" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+    '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>' + E(xmm) + '</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>' + E(ymm) + '</wp:posOffset></wp:positionV>' +
+    '<wp:extent cx="' + S + '" cy="' + S + '"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="1999" name="QR ใบแจ้งซ่อม"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="' + A + '" noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
+    '<a:graphic xmlns:a="' + A + '"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:nvPicPr><pic:cNvPr id="1999" name="fixqr.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdFixQr"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + S + '" cy="' + S + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>';
+}
 var PF_PT = 14, PF_PT2 = 14;  /* ทุกช่องขนาดเดียวกัน (หน่วยเทียบเท่า TH SarabunPSK) */
 var PF_SCALE = 0.70;  /* ฟอนต์ที่แนบกับระบบ (th-sarabun-new.woff) ตัวใหญ่กว่า TH SarabunPSK ที่ขนาดเดียวกัน ~1.43 เท่า */  /* ขนาดตัวอักษรข้อมูลจากระบบ (เล็กกว่าแบบฟอร์ม 13/14pt เพื่อให้ใส่ข้อความยาวได้) */
 /* ตัวเลขอารบิกเสมอ: ฟอนต์ TH SarabunIT๙ แสดงเลข 0-9 เป็นเลขไทย จึงให้ตัวเลขใช้ฟอนต์ PSK/New ถ้าไม่มีใช้ Tahoma (ย่อให้ขนาดใกล้เคียง) */
@@ -642,7 +693,7 @@ function pfRender() {
   p.style.width = "210mm"; p.style.padding = "0"; p.innerHTML = pfFormHTML();
 }
 async function pfPrint() {
-  await pfFontReady();
+  await pfFontReady(); try { await qrLib(); } catch (e) {}
   var old = document.getElementById("pfPrintArea"); if (old) old.remove();
   var st = document.getElementById("pfPrintStyle");
   if (!st) { st = document.createElement("style"); st.id = "pfPrintStyle"; st.textContent = "#pfPrintArea{display:none}@media print{@page{size:A4;margin:0}html,body{margin:0!important;padding:0!important}body>*{display:none!important}body>#pfPrintArea{display:block!important}#pfPrintArea .pf-page{page-break-after:avoid;break-after:avoid}}"; document.head.appendChild(st); }
@@ -669,7 +720,7 @@ function pfDocBox(n, xmm, ymm, wmm, hmm, jc, run) {
     '<wps:txbx><w:txbxContent><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="' + jc + '"/></w:pPr>' + run + '</w:p></w:txbxContent></wps:txbx>' +
     '<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback/></mc:AlternateContent></w:r>';
 }
-function pfFillDocx(xml, d, T, reqNo) {
+function pfFillDocx(xml, d, T, reqNo, withQr) {
   var items = []; PF_COLLECT = items; try { pfFormHTML(); } finally { PF_COLLECT = null; }
   var boxes = items.map(function (it, n) {
     if (it.tick != null) { var tp = PF_TICKS[String(it.tick)]; if (!tp) return "";
@@ -679,6 +730,7 @@ function pfFillDocx(xml, d, T, reqNo) {
     var run = '<w:r><w:rPr><w:rFonts w:ascii="TH SarabunPSK" w:hAnsi="TH SarabunPSK" w:cs="TH SarabunPSK"/><w:sz w:val="' + hp + '"/><w:szCs w:val="' + hp + '"/></w:rPr><w:t xml:space="preserve">' + pfXml(it.txt) + "</w:t></w:r>";
     return pfDocBox(n, left, it.y - 0.88, w, 7, jc, run);
   }).join("");
+  if (withQr) boxes += pfDocPic(10, 8.6, 13.5);
   xml = xml.replace("<w:r><w:t>{{OVERLAY}}</w:t></w:r>", boxes);
   var S = pfSigners();
   var rep = function (c, n) { return new Array(Math.max(0, n) + 1).join(c); };
@@ -689,7 +741,14 @@ async function pfWord() {
   try {
     var Z = await loadJsZip(), res = await fetch(PF_TPL, { cache: "no-cache" }); if (!res.ok) throw new Error("ไม่พบไฟล์ต้นฉบับใบส่งซ่อม (" + res.status + ")");
     var zip = await Z.loadAsync(await res.arrayBuffer()), xml = await zip.file("word/document.xml").async("string");
-    zip.file("word/document.xml", pfFillDocx(xml, pfData(), pfTypes(), PF.r.requestNo));
+    try { await qrLib(); } catch (e) {}
+    var png = pfQrPng(pfQrUrl(PF.r.requestNo));
+    if (png) {
+      zip.file("word/media/fixqr.png", png, { base64: true });
+      var rels = await zip.file("word/_rels/document.xml.rels").async("string");
+      if (rels.indexOf('Id="rIdFixQr"') < 0) zip.file("word/_rels/document.xml.rels", rels.replace("</Relationships>", '<Relationship Id="rIdFixQr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/fixqr.png"/></Relationships>'));
+    }
+    zip.file("word/document.xml", pfFillDocx(xml, pfData(), pfTypes(), PF.r.requestNo, !!png));
     var blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "ใบส่งซ่อม-" + String(PF.r.requestNo).replace(/[\/\\]/g, "-") + ".docx"; document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
@@ -1029,7 +1088,7 @@ function drillCat(c) { openDrilldown("หมวดหมู่: " + c, periodRow
 
 /* ---------- ผู้ดูแลระบบ ---------- */
 function adminHTML() {
-  var tabs = [["members", "ผู้ใช้งานและสิทธิ์"], ["categories", "หมวดหมู่ & ล็อกช่าง"], ["locations", "สถานที่"], ["qr", "QR ประจำห้อง"], ["signers", "ผู้ลงนามในใบส่งซ่อม"], ["feedback", "ข้อเสนอแนะจากผู้ใช้"], ["manuals", "คู่มือการใช้งาน"], ["audit", "ประวัติการใช้งาน (Audit log)"], ["backup", "สำรอง / กู้คืนข้อมูล"]];
+  var tabs = [["survey", "แบบสอบถามความพึงพอใจ"], ["members", "ผู้ใช้งานและสิทธิ์"], ["categories", "หมวดหมู่ & ล็อกช่าง"], ["locations", "สถานที่"], ["qr", "QR ประจำห้อง"], ["signers", "ผู้ลงนามในใบส่งซ่อม"], ["feedback", "ข้อเสนอแนะจากผู้ใช้"], ["manuals", "คู่มือการใช้งาน"], ["audit", "ประวัติการใช้งาน (Audit log)"], ["backup", "สำรอง / กู้คืนข้อมูล"]];
   return '<div class="card"><h2>🔧 ผู้ดูแลระบบ</h2><div class="pill-group" style="margin-top:10px">' + tabs.map(function (t) { return '<button class="pill ' + (ADMIN_TAB === t[0] ? "active" : "") + '" onclick="ADMIN_TAB=\'' + t[0] + '\';renderView()">' + t[1] + "</button>"; }).join("") + '</div><div id="adminBox" class="admin-tabs-content">กำลังโหลด...</div></div>';
 }
 async function loadAdminTab() {
@@ -1043,8 +1102,184 @@ async function loadAdminTab() {
     else if (ADMIN_TAB === "signers") box.innerHTML = signersHTML();
     else if (ADMIN_TAB === "feedback") { try { FB_ALL = await rpc("fix_admin_feedback", { p_limit: 300 }); } catch (e) { box.innerHTML = '<div class="msg err">' + esc(sql14Msg(e)) + "</div>"; return; } box.innerHTML = adminFeedbackHTML(); }
     else if (ADMIN_TAB === "manuals") box.innerHTML = adminManualsHTML();
+    else if (ADMIN_TAB === "survey") { try { SV_ROUNDS = await rpc("fix_admin_survey_list"); } catch (e) { box.innerHTML = '<div class="msg err">' + esc(sql17Msg(e)) + "</div>"; return; } box.innerHTML = adminSurveyHTML(); }
     else box.innerHTML = locationsHTML();
   } catch (e) { box.textContent = errMsg(e); }
+}
+
+/* ---------- แบบสอบถามความพึงพอใจการใช้ระบบ (ไม่ระบุตัวตน • SQL 17 ฉบับ 2) ----------
+   ส่วนที่ 1 ผู้ใช้ทั่วไป (ทุกคน เลือกสถานภาพ) • ส่วนที่ 2 ผู้ปฏิบัติงานในระบบ (ผู้มีหน้าที่ในระบบ ตอบได้ทั้ง 2 ส่วน) */
+var SURVEY = null, SV_ROUNDS = [], SV_EDIT = null, SV_RES = null, SV_PREV = null, SV_PART = "user";
+var SV_MIN_GROUP = 3;  /* กลุ่มที่มีผู้ตอบน้อยกว่านี้ ไม่แสดงผลแยกกลุ่ม เพื่อไม่ให้เดาได้ว่าใครตอบอะไร */
+var SV_STATUSES = ["อาจารย์", "เจ้าหน้าที่", "นักศึกษาชั้นปีที่ 1", "นักศึกษาชั้นปีที่ 2", "นักศึกษาชั้นปีที่ 3", "นักศึกษาชั้นปีที่ 4"];
+var SV_DEFAULT_Q = ["ระบบใช้งานง่าย เข้าใจได้ไม่ยาก", "ขั้นตอนการแจ้งซ่อมในระบบสะดวก รวดเร็ว", "ติดตามสถานะงานซ่อมได้ชัดเจน", "ข้อมูลที่แสดงในระบบถูกต้อง ครบถ้วน",
+  "การแจ้งเตือน (อีเมล/LINE) ช่วยให้ทราบความคืบหน้าทันเวลา", "ใช้งานบนโทรศัพท์มือถือได้สะดวก", "คู่มือและช่องทางแจ้งปัญหาช่วยแก้ปัญหาการใช้งานได้",
+  "มั่นใจในความปลอดภัยของข้อมูลส่วนบุคคล", "ระบบช่วยลดการใช้กระดาษและลดขั้นตอนการแจ้งซ่อม", "ความพึงพอใจโดยรวมต่อระบบแจ้งซ่อมออนไลน์"];
+var SV_DEFAULT_QS = ["ขั้นตอนการรับงาน/ดำเนินงานในระบบชัดเจน เข้าใจง่าย", "ระบบช่วยลดเวลาในการประสานงานและติดตามงาน", "ข้อมูลในใบแจ้งซ่อมครบถ้วนเพียงพอต่อการดำเนินงาน",
+  "การพิมพ์ใบส่งซ่อม (PDF/Word) สะดวก ถูกต้องตามแบบฟอร์ม", "QR ในใบส่งซ่อมช่วยให้เปิดงานในระบบได้รวดเร็ว", "การแจ้งเตือนงานใหม่ (อีเมล/LINE) ทันเวลา",
+  "แดชบอร์ดและรายงานช่วยในการติดตามและสรุปผลงาน", "ระบบมีความเสถียร ใช้งานได้ต่อเนื่อง", "ความพึงพอใจโดยรวมต่อการใช้ระบบในการปฏิบัติงาน"];
+var SV_LV = [[5, "มากที่สุด"], [4, "มาก"], [3, "ปานกลาง"], [2, "น้อย"], [1, "น้อยที่สุด"]];
+var SV_PARTS = { user: "ส่วนที่ 1 ผู้ใช้ทั่วไป", staff: "ส่วนที่ 2 ผู้ปฏิบัติงานในระบบ" };
+function sql17Msg(e) { var m = String((e && e.message) || e || ""); return /function|schema cache|not find|does not exist|column/i.test(m) ? "ยังไม่ได้รันไฟล์ SQL 17 (ฉบับ 2) ใน Supabase (" + m + ")" : errMsg(e); }
+function svDate(d) { if (!d) return "-"; var p = String(d).split("-"); var M = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."]; return +p[2] + " " + M[+p[1] - 1] + " " + (+p[0] + 543); }
+function svToday() { var d = new Date(Date.now() + 7 * 3600000); return d.toISOString().slice(0, 10); }
+function svPending() {  /* ส่วนที่ผู้ใช้คนนี้ยังตอบได้ */
+  var S = SURVEY, o = []; if (!S || !S.round) return o;
+  if (!S.doneUser && (S.round.questions || []).length) o.push("user");
+  if (S.canStaff && !S.doneStaff && (S.round.questionsStaff || []).length) o.push("staff");
+  return o;
+}
+async function loadSurvey() { try { SURVEY = await rpc("fix_survey_current"); } catch (e) { SURVEY = null; } if (svPending().length) renderView(); }
+function surveyBanner() {
+  var p = svPending(); if (!p.length) return "";
+  return '<div class="card" style="margin-bottom:14px;background:#fffbeb;border:1px solid #fcd34d;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>📝 ' + esc(SURVEY.round.title) + '</b><div class="hint">เปิดถึง ' + svDate(SURVEY.round.closesOn) + " • ส่วนละประมาณ 2 นาที • ไม่ระบุตัวตน</div></div>" +
+    p.map(function (k) { return '<button class="btn btn-primary btn-sm" onclick="openSurvey(\'' + k + '\')">' + (k === "user" ? "ทำแบบสอบถาม (ผู้ใช้ทั่วไป)" : "ทำแบบสอบถาม (ผู้ปฏิบัติงานในระบบ)") + "</button>"; }).join(" ") + "</div>";
+}
+function openSurvey(part) {
+  if (!SURVEY || !SURVEY.round) return; var R = SURVEY.round, Q = part === "staff" ? R.questionsStaff : R.questions;
+  $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:640px"><div class="modal-head"><h3>📝 ' + esc(SV_PARTS[part]) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
+    '<div class="hint" style="margin-bottom:6px">' + esc(R.title) + '</div><p class="hint">ไม่ระบุตัวตน: ระบบบันทึกเพียงว่าคุณตอบส่วนนี้แล้ว (กันตอบซ้ำ) ส่วนคำตอบเก็บแยก ไม่มีชื่อหรืออีเมล ใช้ปรับปรุงระบบเท่านั้น' + (part === "staff" ? " • ส่วนนี้ถามในฐานะผู้ปฏิบัติงาน (จ่ายงาน เขียนใบส่งซ่อม ช่าง พัสดุ ผู้บริหาร ผู้ดูแล)" : "") + "</p>" +
+    (part === "user" ? '<div style="padding:8px 0 10px;border-bottom:1px solid #e2e8f0"><div style="margin-bottom:6px"><b>สถานภาพของผู้ตอบ</b></div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+      SV_STATUSES.map(function (s) { return '<label style="border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;cursor:pointer"><input type="radio" name="svst" value="' + attr(s) + '"> ' + esc(s) + "</label>"; }).join("") + "</div></div>" : "") +
+    '<p class="hint" style="margin-top:8px">5 = มากที่สุด · 4 = มาก · 3 = ปานกลาง · 2 = น้อย · 1 = น้อยที่สุด</p>' +
+    Q.map(function (q, i) { return '<div style="padding:10px 0;border-bottom:1px solid #e2e8f0"><div style="margin-bottom:6px">' + (i + 1) + ". " + esc(q) + '</div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+      SV_LV.map(function (l) { return '<label style="flex:1;min-width:52px;text-align:center;border:1px solid #cbd5e1;border-radius:8px;padding:6px 4px;cursor:pointer"><input type="radio" name="svq' + i + '" value="' + l[0] + '"> ' + l[0] + '<div class="hint" style="font-size:11px">' + l[1] + "</div></label>"; }).join("") + "</div></div>"; }).join("") +
+    '<label class="field" style="margin-top:12px"><span class="lab">ข้อเสนอแนะเพิ่มเติม (ไม่บังคับ) — โปรดอย่าระบุชื่อหรือข้อมูลส่วนบุคคล</span><textarea id="svComment" class="inp" rows="3" maxlength="1000"></textarea></label>' +
+    '<div id="svMsg" class="msg" role="alert"></div><button class="btn btn-primary" id="svBtn" onclick="submitSurvey(\'' + part + '\')">ส่งแบบสอบถาม</button></div></div></div>';
+}
+async function submitSurvey(part) {
+  var R = SURVEY.round, Q = part === "staff" ? R.questionsStaff : R.questions, sc = [], miss = [], msg = $("svMsg"), st = "";
+  if (part === "user") { var s = document.querySelector('input[name="svst"]:checked'); if (!s) { msg.className = "msg err"; msg.textContent = "กรุณาเลือกสถานภาพของผู้ตอบ"; return; } st = s.value; }
+  Q.forEach(function (q, i) { var c = document.querySelector('input[name="svq' + i + '"]:checked'); if (c) sc.push(+c.value); else miss.push(i + 1); });
+  if (miss.length) { msg.className = "msg err"; msg.textContent = "กรุณาตอบให้ครบ (ยังไม่ได้ตอบข้อ " + miss.join(", ") + ")"; return; }
+  $("svBtn").disabled = true;
+  try { await rpc("fix_survey_submit", { p_round: R.id, p_part: part, p_status: st, p_scores: sc, p_comment: $("svComment").value });
+    SURVEY[part === "staff" ? "doneStaff" : "doneUser"] = true; closeModal(); renderView();
+    showToast(svPending().length ? "ขอบคุณค่ะ — ยังมีแบบสอบถามอีกส่วนให้ตอบ" : "ขอบคุณที่ตอบแบบสอบถาม"); }
+  catch (e) { $("svBtn").disabled = false; msg.className = "msg err"; msg.textContent = errMsg(e); if (/ตอบแบบสอบถามส่วนนี้/.test(String(e.message || e))) { SURVEY[part === "staff" ? "doneStaff" : "doneUser"] = true; renderView(); } }
+}
+function svStatus(r) { var t = svToday(); return t < r.opensOn ? ["ยังไม่เปิด", "slate"] : t > r.closesOn ? ["ปิดแล้ว", "rose"] : ["เปิดอยู่", "emerald"]; }
+function adminSurveyHTML() {
+  var e = SV_EDIT, lockU = e && e.answersUser > 0, lockS = e && e.answersStaff > 0;
+  var form = '<div class="card" style="background:#f8fafc;margin-bottom:14px"><h3 style="margin-top:0">' + (e && e.id ? "แก้ไขรอบ" : "สร้างรอบแบบสอบถามใหม่") + '</h3>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">' +
+    '<label class="field"><span class="lab">ชื่อรอบ</span><input id="svTitle" class="inp" maxlength="200" value="' + attr(e ? e.title : "แบบสอบถามความพึงพอใจการใช้ระบบแจ้งซ่อมออนไลน์ ") + '"></label>' +
+    '<label class="field"><span class="lab">วันเปิด</span><input id="svOpen" type="date" class="inp" value="' + attr(e ? e.opensOn : svToday()) + '"></label>' +
+    '<label class="field"><span class="lab">วันปิด (ตอบได้ถึงสิ้นวัน)</span><input id="svClose" type="date" class="inp" value="' + attr(e ? e.closesOn : "") + '"></label></div>' +
+    '<label class="field"><span class="lab"><b>ส่วนที่ 1 ผู้ใช้ทั่วไป</b> (ทุกคนตอบ เลือกสถานภาพ: อาจารย์ / เจ้าหน้าที่ / นักศึกษาชั้นปีที่ 1–4) — บรรทัดละ 1 ข้อ' + (lockU ? ' <b style="color:#b45309">มีผู้ตอบแล้ว แก้ข้อคำถามไม่ได้</b>' : "") + '</span><textarea id="svQs" class="inp" rows="7"' + (lockU ? " readonly" : "") + ">" + esc((e ? e.questions : SV_DEFAULT_Q).join("\n")) + "</textarea></label>" +
+    '<label class="field"><span class="lab"><b>ส่วนที่ 2 ผู้ปฏิบัติงานในระบบ</b> (เฉพาะผู้มีหน้าที่ในระบบ ตอบเพิ่มจากส่วนที่ 1) — เว้นว่างได้ถ้าไม่ต้องการ' + (lockS ? ' <b style="color:#b45309">มีผู้ตอบแล้ว แก้ข้อคำถามไม่ได้</b>' : "") + '</span><textarea id="svQs2" class="inp" rows="7"' + (lockS ? " readonly" : "") + ">" + esc((e ? (e.questionsStaff || []) : SV_DEFAULT_QS).join("\n")) + "</textarea></label>" +
+    '<div id="svAMsg" class="msg" role="alert"></div><button class="btn btn-primary btn-sm" onclick="saveSurveyRound()">💾 บันทึกรอบ</button> ' + (e ? '<button class="btn btn-ghost btn-sm" onclick="SV_EDIT=null;loadAdminTab()">ยกเลิกการแก้ไข</button>' : "") + "</div>";
+  var list = !SV_ROUNDS.length ? '<div class="hint">ยังไม่มีรอบแบบสอบถาม</div>' : '<div style="overflow-x:auto"><table class="simple"><thead><tr><th>ชื่อรอบ</th><th>ช่วงเวลา</th><th>สถานะ</th><th>ผู้ใช้ทั่วไป</th><th>ผู้ปฏิบัติงาน</th><th></th></tr></thead><tbody>' +
+    SV_ROUNDS.map(function (r, i) { var st = svStatus(r); return "<tr><td>" + esc(r.title) + "</td><td>" + svDate(r.opensOn) + " – " + svDate(r.closesOn) + '</td><td><span class="badge badge-' + st[1] + '">' + st[0] + "</span></td><td>" + r.answersUser + " / " + r.members + " คน</td><td>" + ((r.questionsStaff || []).length ? r.answersStaff + " / " + r.staffMembers + " คน" : "-") +
+      '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="showSurveyResult(' + i + ')">📊 ผลและการวิเคราะห์</button> <button class="btn btn-ghost btn-sm" onclick="SV_EDIT=SV_ROUNDS[' + i + '];loadAdminTab()">แก้ไข</button> <button class="btn btn-ghost btn-sm" onclick="deleteSurveyRound(' + i + ')">ลบ</button></td></tr>'; }).join("") + "</tbody></table></div>";
+  return '<p class="hint">เปิดแบบสอบถามเป็นช่วง ๆ: สร้างรอบพร้อมวันเปิด–ปิด ระหว่างนั้นผู้ใช้เห็นแถบชวนตอบด้านบนหน้า ทุกคนตอบส่วนที่ 1 ได้ 1 ครั้ง ผู้มีหน้าที่ในระบบตอบส่วนที่ 2 เพิ่มได้อีก 1 ครั้ง • ผลไม่ระบุตัวตน และกลุ่มที่มีผู้ตอบน้อยกว่า ' + SV_MIN_GROUP + " คนจะไม่แสดงผลแยกกลุ่ม</p>" + form + "<h3>รอบแบบสอบถาม</h3>" + list + '<div id="svResult"></div>';
+}
+async function saveSurveyRound() {
+  var msg = $("svAMsg"), lines = function (id) { return $(id).value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
+  var d = { id: SV_EDIT ? SV_EDIT.id : "", title: $("svTitle").value.trim(), opensOn: $("svOpen").value, closesOn: $("svClose").value, questions: lines("svQs"), questionsStaff: lines("svQs2") };
+  if (!d.title || !d.opensOn || !d.closesOn) { msg.className = "msg err"; msg.textContent = "กรุณากรอกชื่อรอบ วันเปิด และวันปิด"; return; }
+  if (!d.questions.length) { msg.className = "msg err"; msg.textContent = "ส่วนที่ 1 ต้องมีข้อคำถามอย่างน้อย 1 ข้อ"; return; }
+  try { await rpc("fix_admin_survey_save", { p: d }); SV_EDIT = null; showToast("บันทึกรอบแบบสอบถามแล้ว"); loadAdminTab(); loadSurvey(); }
+  catch (e) { msg.className = "msg err"; msg.textContent = sql17Msg(e); }
+}
+async function deleteSurveyRound(i) {
+  var r = SV_ROUNDS[i]; if (!r || !confirm("ลบรอบ \"" + r.title + "\" และคำตอบทั้งหมด " + (r.answersUser + r.answersStaff) + " ชุด?\nลบแล้วกู้คืนไม่ได้ (ควรส่งออก CSV และพิมพ์รายงานเก็บไว้ก่อน)")) return;
+  try { await rpc("fix_admin_survey_delete", { p_round: r.id }); showToast("ลบรอบแล้ว"); loadAdminTab(); loadSurvey(); } catch (e) { showToast(sql17Msg(e), true); }
+}
+/* ---------- สถิติและการวิเคราะห์ ---------- */
+function svLevel(m) { return m >= 4.51 ? "มากที่สุด" : m >= 3.51 ? "มาก" : m >= 2.51 ? "ปานกลาง" : m >= 1.51 ? "น้อย" : "น้อยที่สุด"; }
+function svStats(arr) { var n = arr.length; if (!n) return { n: 0, mean: 0, sd: 0, c: [0, 0, 0, 0, 0] }; var mean = arr.reduce(function (a, b) { return a + b; }, 0) / n, c = [0, 0, 0, 0, 0];
+  arr.forEach(function (v) { c[v - 1]++; }); var sd = n > 1 ? Math.sqrt(arr.reduce(function (a, v) { return a + (v - mean) * (v - mean); }, 0) / (n - 1)) : 0; return { n: n, mean: mean, sd: sd, c: c }; }
+function svF(x) { return x.toFixed(2); }
+function svPct(a, b) { return b ? (a * 100 / b).toFixed(1) : "0.0"; }
+function svPartData(res, part) {  /* คำตอบ ข้อคำถาม สถิติรายข้อ ภาพรวม และรายกลุ่ม ของส่วนที่เลือก */
+  if (!res) return null; var R = res.round, Q = (part === "staff" ? R.questionsStaff : R.questions) || [];
+  var A = (res.answers || []).filter(function (a) { return (a.p || "user") === part && Array.isArray(a.s) && a.s.length === Q.length; });
+  var items = Q.map(function (q, k) { return svStats(A.map(function (a) { return +a.s[k]; })); });
+  var all = svStats([].concat.apply([], A.map(function (a) { return a.s.map(Number); })));
+  var groups = {}; if (part === "user") A.forEach(function (a) { (groups[a.st || "ไม่ระบุ"] = groups[a.st || "ไม่ระบุ"] || []).push(a); });
+  return { R: R, Q: Q, A: A, items: items, all: all, groups: groups, base: part === "staff" ? res.staffMembers : res.members };
+}
+function svGroupOrder(g) { var o = SV_STATUSES.concat(["ไม่ระบุ"]); return Object.keys(g).sort(function (a, b) { return o.indexOf(a) - o.indexOf(b); }); }
+function svAnalysis(D, P) {  /* สรุปผลการวิเคราะห์เป็นข้อความ (ใช้ทำรายงาน/CQI) */
+  var out = [], n = D.A.length; if (!n) return out;
+  var idx = D.items.map(function (s, k) { return k; });
+  var hi = idx.slice().sort(function (a, b) { return D.items[b].mean - D.items[a].mean; }), lo = hi.slice().reverse();
+  var name = function (k) { return "ข้อ " + (k + 1) + " " + D.Q[k] + " (x̄ = " + svF(D.items[k].mean) + ")"; };
+  out.push("ผู้ตอบแบบสอบถาม " + n + " คน จากผู้มีสิทธิ์ตอบ " + D.base + " คน คิดเป็นร้อยละ " + svPct(n, D.base) + (n / (D.base || 1) < 0.3 ? " ซึ่งยังน้อย ควรประชาสัมพันธ์เพิ่มก่อนสรุปผลเป็นทางการ" : ""));
+  if (Object.keys(D.groups).length) out.push("สถานภาพผู้ตอบ: " + svGroupOrder(D.groups).map(function (g) { return g + " " + D.groups[g].length + " คน (ร้อยละ " + svPct(D.groups[g].length, n) + ")"; }).join(", "));
+  out.push("ความพึงพอใจภาพรวมอยู่ในระดับ" + svLevel(D.all.mean) + " (x̄ = " + svF(D.all.mean) + ", S.D. = " + svF(D.all.sd) + ")");
+  out.push("ด้านที่พึงพอใจสูงสุด: " + hi.slice(0, Math.min(3, hi.length)).map(name).join(" • "));
+  var top3 = hi.slice(0, 3), low3 = lo.filter(function (k) { return top3.indexOf(k) < 0; }).slice(0, 3);
+  if (low3.length) out.push("ด้านที่พึงพอใจต่ำสุด (โอกาสพัฒนา): " + low3.map(name).join(" • "));
+  var weak = idx.filter(function (k) { return D.items[k].mean < 3.51; });
+  out.push(weak.length ? "ข้อที่ต่ำกว่าระดับ \"มาก\" (x̄ < 3.51) ควรปรับปรุงเป็นลำดับแรก: " + weak.map(name).join(" • ") : "ทุกข้ออยู่ในระดับ \"มาก\" ขึ้นไป (x̄ ≥ 3.51)");
+  var spread = idx.filter(function (k) { return D.items[k].sd > 1; });
+  if (spread.length) out.push("ข้อที่ความเห็นแตกต่างกันมาก (S.D. > 1.00) ควรสอบถามเพิ่มเติมว่ากลุ่มใดพบปัญหา: " + spread.map(function (k) { return "ข้อ " + (k + 1); }).join(", "));
+  var gs = svGroupOrder(D.groups).filter(function (g) { return D.groups[g].length >= SV_MIN_GROUP; }).map(function (g) { return [g, svStats([].concat.apply([], D.groups[g].map(function (a) { return a.s.map(Number); })))]; });
+  if (gs.length >= 2) { gs.sort(function (a, b) { return b[1].mean - a[1].mean; });
+    out.push("เปรียบเทียบตามสถานภาพ: " + gs[0][0] + " พึงพอใจสูงสุด (x̄ = " + svF(gs[0][1].mean) + ") " + gs[gs.length - 1][0] + " ต่ำสุด (x̄ = " + svF(gs[gs.length - 1][1].mean) + ") ต่างกัน " + svF(gs[0][1].mean - gs[gs.length - 1][1].mean) + (gs[0][1].mean - gs[gs.length - 1][1].mean >= 0.5 ? " ซึ่งต่างกันค่อนข้างมาก ควรหาสาเหตุในกลุ่มที่ต่ำสุด" : " ใกล้เคียงกัน")); }
+  var small = svGroupOrder(D.groups).filter(function (g) { return D.groups[g].length < SV_MIN_GROUP; });
+  if (small.length) out.push("กลุ่มที่มีผู้ตอบน้อยกว่า " + SV_MIN_GROUP + " คน (" + small.join(", ") + ") ไม่แสดงผลแยกกลุ่ม เพื่อรักษาความเป็นส่วนตัวของผู้ตอบ");
+  if (P) { var ch = idx.map(function (k) { var j = P.Q.indexOf(D.Q[k]); return j < 0 || !P.items[j].n ? null : [k, D.items[k].mean - P.items[j].mean]; }).filter(Boolean);
+    if (ch.length) { var up = ch.filter(function (c) { return c[1] >= 0.1; }), dn = ch.filter(function (c) { return c[1] <= -0.1; });
+      out.push("เทียบกับรอบก่อน (" + P.R.title + "): ภาพรวม " + svF(P.all.mean) + " → " + svF(D.all.mean) + " (" + (D.all.mean - P.all.mean >= 0 ? "+" : "") + svF(D.all.mean - P.all.mean) + ")" +
+        (up.length ? " • ดีขึ้น: " + up.map(function (c) { return "ข้อ " + (c[0] + 1) + " (+" + svF(c[1]) + ")"; }).join(", ") : "") + (dn.length ? " • ลดลง: " + dn.map(function (c) { return "ข้อ " + (c[0] + 1) + " (" + svF(c[1]) + ")"; }).join(", ") : "")); } }
+  var cm = D.A.filter(function (a) { return a.c; }).length;
+  out.push("มีผู้ให้ข้อเสนอแนะ " + cm + " คน" + (cm ? " (รายละเอียดด้านล่าง) ควรจัดกลุ่มประเด็นและนำเข้าแผนพัฒนา" : ""));
+  out.push("ข้อเสนอเพื่อการพัฒนา (CQI): นำ" + (weak.length ? "ข้อที่ต่ำกว่าระดับมาก" : "ข้อที่คะแนนต่ำสุด") + "เข้าแผนปรับปรุงรอบถัดไป กำหนดผู้รับผิดชอบและวิธีแก้ ตั้งเป้าหมายค่าเฉลี่ยรายข้อไม่ต่ำกว่า 4.00 และภาพรวม" + (D.all.mean < 4 ? "ไม่ต่ำกว่า 4.00" : "ไม่ต่ำกว่า " + svF(Math.min(4.8, Math.round((D.all.mean + 0.1) * 10) / 10))) + " แล้ววัดผลซ้ำในรอบถัดไป");
+  return out;
+}
+async function showSurveyResult(i) {
+  var box = $("svResult"); box.innerHTML = '<div class="hint">กำลังโหลด...</div>';
+  try { SV_RES = await rpc("fix_admin_survey_results", { p_round: SV_ROUNDS[i].id }); SV_PREV = SV_ROUNDS[i + 1] ? await rpc("fix_admin_survey_results", { p_round: SV_ROUNDS[i + 1].id }) : null; }
+  catch (e) { box.innerHTML = '<div class="msg err">' + esc(sql17Msg(e)) + "</div>"; return; }
+  SV_PART = "user"; renderSurveyResult(); box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function renderSurveyResult() {
+  var box = $("svResult"); if (!box || !SV_RES) return;
+  var D = svPartData(SV_RES, SV_PART), P = SV_PREV ? svPartData(SV_PREV, SV_PART) : null, hasStaff = (SV_RES.round.questionsStaff || []).length > 0;
+  var tabs = '<div class="pill-group" style="margin:8px 0">' + ["user", "staff"].filter(function (k) { return k === "user" || hasStaff; }).map(function (k) { return '<button class="pill ' + (SV_PART === k ? "active" : "") + '" onclick="SV_PART=\'' + k + '\';renderSurveyResult()">' + SV_PARTS[k] + "</button>"; }).join("") + "</div>";
+  var h = '<div class="card sv-print" id="svPrint" style="margin-top:14px"><h3 style="margin-top:0">📊 ผลและการวิเคราะห์: ' + esc(D.R.title) + "</h3>" + tabs +
+    '<div class="hint">' + esc(SV_PARTS[SV_PART]) + " • " + svDate(D.R.opensOn) + " – " + svDate(D.R.closesOn) + " • ผู้ตอบ " + D.A.length + " จาก " + D.base + " คน (ร้อยละ " + svPct(D.A.length, D.base) + ")</div>";
+  if (!D.A.length) { box.innerHTML = h + '<div class="empty">ยังไม่มีผู้ตอบส่วนนี้</div></div>'; return; }
+  var an = svAnalysis(D, P);
+  h += '<h3>สรุปผลการวิเคราะห์</h3><ol style="margin:6px 0 0 18px;line-height:1.7">' + an.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ol>";
+  h += "<h3>ตารางที่ 1 ความพึงพอใจรายข้อ</h3>" + '<div style="overflow-x:auto"><table class="simple"><thead><tr><th>ข้อ</th><th>ข้อคำถาม</th><th>5</th><th>4</th><th>3</th><th>2</th><th>1</th><th>x̄</th><th>S.D.</th><th>ระดับ</th><th>ลำดับ</th></tr></thead><tbody>';
+  var rank = D.items.map(function (s, k) { return k; }).sort(function (a, b) { return D.items[b].mean - D.items[a].mean; });
+  h += D.items.map(function (s, k) { return "<tr><td>" + (k + 1) + "</td><td>" + esc(D.Q[k]) + "</td>" + [4, 3, 2, 1, 0].map(function (j) { return "<td>" + s.c[j] + "</td>"; }).join("") + "<td><b>" + svF(s.mean) + "</b></td><td>" + svF(s.sd) + "</td><td" + (s.mean < 3.51 ? ' style="color:#b91c1c;font-weight:600"' : "") + ">" + svLevel(s.mean) + "</td><td>" + (rank.indexOf(k) + 1) + "</td></tr>"; }).join("");
+  h += '<tr style="background:#f1f5f9"><td></td><td><b>ภาพรวม</b></td><td colspan="5"></td><td><b>' + svF(D.all.mean) + "</b></td><td>" + svF(D.all.sd) + "</td><td><b>" + svLevel(D.all.mean) + "</b></td><td></td></tr></tbody></table></div>";
+  h += '<p class="hint">เกณฑ์แปลผล: 4.51–5.00 มากที่สุด · 3.51–4.50 มาก · 2.51–3.50 ปานกลาง · 1.51–2.50 น้อย · 1.00–1.50 น้อยที่สุด</p>';
+  if (SV_PART === "user") {
+    var G = svGroupOrder(D.groups), show = G.filter(function (g) { return D.groups[g].length >= SV_MIN_GROUP; });
+    h += "<h3>ตารางที่ 2 จำนวนผู้ตอบจำแนกตามสถานภาพ</h3>" + '<table class="simple"><thead><tr><th>สถานภาพ</th><th>จำนวน (คน)</th><th>ร้อยละ</th></tr></thead><tbody>' +
+      G.map(function (g) { return "<tr><td>" + esc(g) + "</td><td>" + D.groups[g].length + "</td><td>" + svPct(D.groups[g].length, D.A.length) + "</td></tr>"; }).join("") + "<tr style=\"background:#f1f5f9\"><td><b>รวม</b></td><td><b>" + D.A.length + "</b></td><td>100.0</td></tr></tbody></table>";
+    if (show.length) {
+      var gstat = show.map(function (g) { return { g: g, items: D.Q.map(function (q, k) { return svStats(D.groups[g].map(function (a) { return +a.s[k]; })); }), all: svStats([].concat.apply([], D.groups[g].map(function (a) { return a.s.map(Number); }))) }; });
+      h += "<h3>ตารางที่ 3 ค่าเฉลี่ยความพึงพอใจจำแนกตามสถานภาพ</h3>" + '<div style="overflow-x:auto"><table class="simple"><thead><tr><th>ข้อ</th>' + gstat.map(function (x) { return "<th>" + esc(x.g) + "<div class=\"hint\">n=" + D.groups[x.g].length + "</div></th>"; }).join("") + "</tr></thead><tbody>" +
+        D.Q.map(function (q, k) { return "<tr><td>" + (k + 1) + "</td>" + gstat.map(function (x) { return "<td>" + svF(x.items[k].mean) + "</td>"; }).join("") + "</tr>"; }).join("") +
+        '<tr style="background:#f1f5f9"><td><b>ภาพรวม</b></td>' + gstat.map(function (x) { return "<td><b>" + svF(x.all.mean) + "</b><div class=\"hint\">" + svLevel(x.all.mean) + "</div></td>"; }).join("") + "</tr></tbody></table></div>";
+    }
+    if (show.length < G.length) h += '<p class="hint">กลุ่มที่มีผู้ตอบน้อยกว่า ' + SV_MIN_GROUP + " คน ไม่แสดงค่าเฉลี่ยแยกกลุ่ม (รวมอยู่ในตารางที่ 1 แล้ว)</p>";
+  }
+  var C = D.A.filter(function (a) { return a.c; });
+  h += "<h3>ข้อเสนอแนะ (" + C.length + ")</h3>" + (C.map(function (a) { return '<div style="padding:8px 10px;border-left:3px solid #cbd5e1;margin:6px 0;background:#f8fafc">' + esc(a.c) + (SV_PART === "user" && D.groups[a.st] && D.groups[a.st].length >= SV_MIN_GROUP ? ' <span class="hint">— ' + esc(a.st) + "</span>" : "") + "</div>"; }).join("") || '<div class="hint">ไม่มี</div>');
+  h += '<div class="no-print" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="printSurveyResult()">🖨️ พิมพ์รายงาน / บันทึกเป็น PDF</button><button class="btn btn-ghost btn-sm" onclick="exportSurveyCsv()">⬇️ ส่งออก CSV (คำตอบรายชุด ไม่มีชื่อ)</button></div></div>';
+  box.innerHTML = h;
+}
+function printSurveyResult() {
+  var el = $("svPrint"); if (!el) return; var old = document.getElementById("svPrintArea"); if (old) old.remove();
+  var st = document.getElementById("svPrintStyle");
+  if (!st) { st = document.createElement("style"); st.id = "svPrintStyle"; st.textContent = "#svPrintArea{display:none}@media print{@page{size:A4;margin:15mm}body>*{display:none!important}body>#svPrintArea{display:block!important;font-size:12px}#svPrintArea .no-print,#svPrintArea .pill-group{display:none!important}#svPrintArea table{width:100%;border-collapse:collapse}#svPrintArea th,#svPrintArea td{border:1px solid #94a3b8;padding:3px 5px}}"; document.head.appendChild(st); }
+  var a = document.createElement("div"); a.id = "svPrintArea"; a.innerHTML = el.innerHTML; document.body.appendChild(a); setTimeout(function () { window.print(); }, 150);
+}
+function exportSurveyCsv() {
+  if (!SV_RES) return; var D = svPartData(SV_RES, SV_PART), q = function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; };
+  var lines = [["ชุดที่", "ส่วน", "สถานภาพ"].concat(D.Q.map(function (x, k) { return "ข้อ " + (k + 1) + " " + x; })).concat(["ข้อเสนอแนะ"]).map(q).join(",")];
+  D.A.forEach(function (a, i) { var st = SV_PART === "user" ? (D.groups[a.st] && D.groups[a.st].length >= SV_MIN_GROUP ? a.st : "กลุ่มเล็ก (ไม่แสดง)") : "";
+    lines.push([i + 1, SV_PARTS[SV_PART], st].concat(a.s).concat([a.c]).map(q).join(",")); });
+  var blob = new Blob(["﻿" + lines.join("\n")], { type: "text/csv;charset=utf-8;" }), x = document.createElement("a");
+  x.href = URL.createObjectURL(blob); x.download = "แบบสอบถาม-" + (SV_PART === "user" ? "ผู้ใช้ทั่วไป" : "ผู้ปฏิบัติงาน") + "-" + D.R.opensOn + ".csv"; document.body.appendChild(x); x.click(); setTimeout(function () { URL.revokeObjectURL(x.href); x.remove(); }, 1500);
 }
 
 /* ---------- แจ้งปัญหา / ข้อเสนอแนะ ถึงผู้ดูแลระบบ (fix_feedback ผ่านฟังก์ชันในฐานข้อมูล) ---------- */
