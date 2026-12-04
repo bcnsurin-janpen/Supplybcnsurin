@@ -638,7 +638,7 @@ function pfFormHTML() {
   var S = pfSigners(), sz = pfSignPt(), sg = { c: 1, sz: sz, nd: 1 };  /* nd = ไม่ใส่เป็นกล่องข้อความใน Word (Word แทนที่ข้อความในแบบฟอร์มเอง) */
   var fit = function (t, mm) { var w = pfW(t); return w ? Math.min(sz, sz * cap(mm * 0.85, sz / PF_SCALE) / w) : sz; };  /* ข้อความยาวเกินช่อง: ลดขนาดให้พอดี */
   var tick = function (x, on) { if (PF_COLLECT && on) PF_COLLECT.push({ tick: x }); return on ? '<div class="pfo pf-tick" style="left:' + x + 'mm;top:29.2mm">✓</div>' : ""; };
-  return '<div class="pf-page"><img class="pf-bg" src="' + PF_BG + '" alt="">' + (PF.r.requestNo && window.qrcode ? at(10, 5.4, "เลขแจ้งซ่อม " + PF.r.requestNo, { w: 13.5, tc: 1, sz: pfNoPt("เลขแจ้งซ่อม " + PF.r.requestNo, 13.5) }) + pfQrSvg(pfQrUrl(PF.r.requestNo), 10, 9.0, 13.5)
+  return '<div class="pf-page"><img class="pf-bg" src="' + PF_BG + '" alt="">' + (PF.r.requestNo && window.qrcode ? pfNoLabel("เลขแจ้งซ่อม " + PF.r.requestNo, 10, 5.6, 13.5) + pfQrSvg(pfQrUrl(PF.r.requestNo), 10, 9.0, 13.5)
       : at(10, 5.6, "เลขแจ้งซ่อม " + (PF.r.requestNo || ""))) +
     at(142.3, 23.4, d.docDay, { c: 1 }) + at(168.2, 23.4, d.docMonth, { c: 1 }) + at(196.2, 23.4, d.docYear, { c: 1 }) +
     tick(31.6, T.material) + tick(67.0, T.building) + tick(109.4, T.improve) + tick(146.4, T.other) + at(160, 28.9, d.typeOther, { w: 40 }) +
@@ -655,7 +655,14 @@ function pfFormHTML() {
     at(85, 243.8, S.directorName, { sz: fit(S.directorName, 46), w: 47, tc: 1 }) + at(81, 249.4, S.directorPos, { sz: fit(S.directorPos, 58), w: 59, tc: 1 }) + "</div>";
 }
 /* QR ในใบส่งซ่อม: สแกนแล้วเปิดใบแจ้งซ่อมใบนั้นในระบบ (ต้องเข้าสู่ระบบด้วยบัญชีของตนเอง ระบบพาไปแท็บตามขั้นตอนงาน) */
-/* ขนาดตัวอักษรเลขแจ้งซ่อมให้กว้างพอดีกับ QR (mm) */
+/* ข้อความ "เลขแจ้งซ่อม ..." กว้างพอดีกับ QR: ใช้ SVG textLength ยืด/หดให้เต็มความกว้างพอดี ไม่ขึ้นกับฟอนต์ในเครื่อง
+   (ไฟล์ Word ใช้กล่องข้อความ TH SarabunPSK 6.5pt ตำแหน่งเดียวกัน) */
+function pfNoLabel(t, x, y, mm) {
+  if (PF_COLLECT) PF_COLLECT.push({ x: x, y: y - 0.2, txt: t, opt: { w: mm, tc: 1, sz: 6.5 * PF_SCALE } });
+  return '<svg style="position:absolute;left:' + x + "mm;top:" + y + "mm;width:" + mm + 'mm;height:3mm;overflow:visible" viewBox="0 0 ' + (mm * 10) + ' 30" aria-label="' + attr(t) + '">' +
+    '<text x="0" y="24" textLength="' + (mm * 10) + '" lengthAdjust="spacingAndGlyphs" font-family="pfsarabun, TH SarabunPSK, TH Sarabun New, Tahoma, sans-serif" font-size="27" fill="#000">' + esc(t) + "</text></svg>";
+}
+/* (เดิม) ขนาดตัวอักษรเลขแจ้งซ่อมให้กว้างพอดีกับ QR (mm) */
 function pfNoPt(t, mm) {
   try { var c = document.createElement("canvas").getContext("2d"); c.font = "100px 'pfsarabun','TH SarabunPSK','TH Sarabun New',Tahoma,sans-serif";
     var w = c.measureText(String(t)).width; if (w) return Math.min(22, Math.max(3.5, 75 * (mm / 25.4 * 96) / w * 0.96)); } catch (e) {}
