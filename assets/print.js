@@ -12,10 +12,14 @@ thead{display:table-header-group}tfoot{display:table-footer-group}tr{page-break-
 .sig{text-align:center;margin-top:18px}.bar{border:1px solid #000;padding:2px 6px;font-size:13pt;margin:4px 0}
 @media screen{body{background:#eee}.page{background:#fff;margin:10px auto;padding:12mm;max-width:210mm}.land .page{max-width:297mm}.tools{position:sticky;top:0;background:#1f4f6b;color:#fff;padding:6px 10px;font-family:sans-serif;font-size:14px}}
 @media print{.tools{display:none}.page{padding:0}}`;
-function win(title,body,landscape,extraCss){
+function win(title,body,landscape,extraCss,keepArabic){
   const w=window.open('','_blank'); if(!w){ alert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up สำหรับเว็บนี้'); return; }
   w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${E(title)}</title><style>@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm 10mm}${BASE}${extraCss||''}</style></head><body class="${landscape?'land':''}"><div class="tools">${E(title)} · กด Ctrl+P เพื่อพิมพ์/บันทึกเป็น PDF (เลือกขนาด A4${landscape?' แนวนอน':''}) <button onclick="print()">พิมพ์</button></div>${body}</body></html>`);
-  w.document.close(); return w;
+  w.document.close();
+  // เอกสารราชการพิมพ์เป็นเลขไทยเสมอ (แม้เครื่องไม่มีฟอนต์ TH SarabunIT๙) ยกเว้นป้าย QR
+  if(!keepArabic&&w.document.createTreeWalker){ const tw=w.document.createTreeWalker(w.document.body,4); const ns=[]; while(tw.nextNode()) ns.push(tw.currentNode);
+    ns.forEach(n=>{ if(n.parentNode.closest&&n.parentNode.closest('.tools')) return; if(/[0-9]/.test(n.nodeValue)) n.nodeValue=T(n.nodeValue); }); }
+  return w;
 }
 const D=iso=>C.dTH(iso)||'';
 const pct=a=>num(a.life)>0?(Math.round(10000/num(a.life))/100):'';
@@ -87,7 +91,7 @@ function labels(ids){
     return `<div class="lb"><div class="qr">${q.createSvgTag({cellSize:2,margin:0,scalable:true})}</div><div class="tx"><div class="org">${E(st.org)}</div><div class="cd">${E(a.code||'(รอกำหนดเลข)')}</div><div class="nm">${E(a.name)}</div></div></div>`; };
   let html=''; for(let i=0;i<as.length;i+=per){ html+=`<div class="sheet ${i+per<as.length?'pb':''}">${as.slice(i,i+per).map(cell).join('')}</div>`; }
   const h=(273/rows).toFixed(1);
-  win('ป้าย QR ครุภัณฑ์ ('+as.length+')',html,false,`@page{margin:12mm 6mm}.sheet{display:grid;grid-template-columns:repeat(${cols},1fr);gap:0}.lb{height:${h}mm;border:1px dashed #bbb;display:flex;gap:4px;align-items:center;padding:2mm;overflow:hidden}.qr{width:${Math.min(+h-5,26)}mm;flex:none}.qr svg{width:100%;height:auto;display:block}.tx{font-size:11pt;line-height:1.05;overflow:hidden}.org{font-size:9pt}.cd{font-weight:700;font-size:11pt;word-break:break-all}.nm{font-size:10pt;max-height:2.2em;overflow:hidden}`);
+  win('ป้าย QR ครุภัณฑ์ ('+as.length+')',html,false,`@page{margin:12mm 6mm}.sheet{display:grid;grid-template-columns:repeat(${cols},1fr);gap:0}.lb{height:${h}mm;border:1px dashed #bbb;display:flex;gap:4px;align-items:center;padding:2mm;overflow:hidden}.qr{width:${Math.min(+h-5,26)}mm;flex:none}.qr svg{width:100%;height:auto;display:block}.tx{font-size:11pt;line-height:1.05;overflow:hidden}.org{font-size:9pt}.cd{font-weight:700;font-size:11pt;word-break:break-all}.nm{font-size:10pt;max-height:2.2em;overflow:hidden}`,true);
 }
 /* ---------- Excel (ไฟล์ .xls แบบตาราง ใช้ฟอนต์ TH SarabunPSK) ---------- */
 function xls(name,tables){
