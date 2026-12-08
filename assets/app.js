@@ -173,7 +173,7 @@ function flags(a){ const t=[]; if(!a.code) t.push('<span class="tag warn">รอ
   return t.join(''); }
 
 /* ======================= เมนู ======================= */
-const TABS=[['home','ภาพรวม'],['list','ทะเบียนครุภัณฑ์'],['number','กำหนดเลข'],['dep','ค่าเสื่อมราคา'],['insp','ตรวจสอบประจำปี'],['disp','ชำรุด/จำหน่าย'],['print','พิมพ์/ป้าย QR'],['scan','สแกน QR'],['refs','หนังสืออ้างอิง'],['settings','ตั้งค่า']];
+const TABS=[['home','ภาพรวม'],['list','ทะเบียนครุภัณฑ์'],['number','กำหนดเลข'],['dep','ค่าเสื่อมราคา'],['insp','ตรวจสอบประจำปี'],['disp','ชำรุด/จำหน่าย'],['gfmis','GFMIS'],['print','พิมพ์/ป้าย QR'],['scan','สแกน QR'],['refs','หนังสืออ้างอิง'],['settings','ตั้งค่า']];
 function buildNav(){ $('#nav').innerHTML=TABS.map(([k,t])=>`<button data-t="${k}" class="${APP.tab===k?'on':''}">${t}</button>`).join('');
   $$('#nav button').forEach(b=>b.onclick=()=>{ APP.tab=b.dataset.t; stopScan(); buildNav(); render(); }); }
 function render(){ if(!APP.started) return; const f=VIEWS[APP.tab]||VIEWS.home; f($('#main')); $('#syncSt').textContent=''; }
@@ -220,6 +220,8 @@ function filtered(){
     if(LS.flag==='nolabel'&&(a.labelPrinted||(a.qrLinks||[]).length)) return false;
     if(LS.flag==='gfmis'&&!/รอบันทึก GFMIS/.test(flags(a))) return false;
     if(LS.flag==='lifeflag'&&!(a.lifeFlag||!a.life)) return false;
+    if(LS.flag==='repair'&&!repairsOf(a).length) return false;
+    if(LS.flag==='nogfmis'&&!(C.isFinanceAsset(a,th)&&!(a.gfmis||[]).length)) return false;
     if(ts.length&&!C.matchAll(searchText(r),ts)) return false;
     return true; }).sort((x,y)=>String(x.data.cat).localeCompare(String(y.data.cat),'th')||String(x.data.acq||'').localeCompare(String(y.data.acq||''))||String(x.data.code).localeCompare(String(y.data.code),'th',{numeric:true}));
 }
@@ -232,7 +234,7 @@ VIEWS.list=el=>{
     <select id="lst"><option value="active">ในทะเบียน (ยังไม่จำหน่าย)</option><option value="all">ทั้งหมด (รวมจำหน่ายแล้ว)</option>${Object.entries(STATUS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
     <select id="lfin"><option value="">ถึงเกณฑ์ + ต่ำกว่าเกณฑ์</option><option value="fin">ถึงเกณฑ์ส่งการเงิน</option><option value="low">ต่ำกว่าเกณฑ์</option></select>
     <select id="lfy"><option value="">ทุกปีงบที่ได้มา</option>${fys.map(f=>`<option ${LS.fy==String(f)?'selected':''}>${f}</option>`).join('')}</select>
-    <select id="lflag"><option value="">—</option><option value="nocode">รอกำหนดเลข</option><option value="dup">เลขซ้ำ</option><option value="nophoto">ยังไม่มีรูป</option><option value="nolabel">ยังไม่พิมพ์ป้าย</option><option value="gfmis">รอบันทึก GFMIS</option><option value="lifeflag">อายุใช้งานผิดปกติ/ไม่มี</option></select>
+    <select id="lflag"><option value="">—</option><option value="nocode">รอกำหนดเลข</option><option value="dup">เลขซ้ำ</option><option value="nophoto">ยังไม่มีรูป</option><option value="nolabel">ยังไม่พิมพ์ป้าย</option><option value="gfmis">รอบันทึก GFMIS</option><option value="lifeflag">อายุใช้งานผิดปกติ/ไม่มี</option><option value="repair">มีประวัติซ่อม</option><option value="nogfmis">ถึงเกณฑ์แต่ยังไม่มีเลข GFMIS</option></select>
     <button class="b p" id="lnew">+ ลงทะเบียนครุภัณฑ์ใหม่</button></div>
     <div class="row small" style="margin-top:6px" id="lsum"></div></div><div id="lres"></div>`;
   $('#lst').value=LS.status; $('#lfin').value=LS.fin; $('#lflag').value=LS.flag;
@@ -414,14 +416,16 @@ async function driveCall(payload){
   const j=await r.json(); if(!j.ok) throw new Error(j.error||'สคริปต์ไดรฟ์ตอบผิดพลาด'); return j; }
 async function uploadPhoto(id,a,slot,file){
   const st=S(); const usesDrive=slot>1||(a.photos&&a.photos[slot]&&a.photos[slot].storage==='drive')||st.allPhotosDrive;
-  if(!usesDrive){ const b=await resizeImage(file,640,st.photoMaxKB||50); const path=`photos/${id}_1.jpg`;
-    const {error}=await APP.sb.storage.from('ast-files').upload(path,b,{upsert:true,contentType:'image/jpeg'}); if(error) throw error; return {storage:'supabase',path,at:todayISO()}; }
+  if(!usesDrive){ const b=await resizeImage(file,640,st.photoMaxKB||50); return await putPhoto1(id,b); }
   const b=await resizeImage(file,1600,500);
   const j=await driveCall({action:'upload',kind:'photo',folder:['รูปครุภัณฑ์',a.cat||'ไม่ระบุประเภท'],name:`${safeName(a.code)}_${slot}.jpg`,mime:'image/jpeg',data:await blobToB64(b)});
   return {storage:'drive',fileId:j.id,at:todayISO()};
 }
+async function putPhoto1(id,blob){ const path=`${id}_1.jpg`;
+  const {error}=await APP.sb.storage.from('ast-photo').upload(path,blob,{upsert:true,contentType:'image/jpeg'}); if(error) throw error; return {storage:'supabase',bucket:'ast-photo',path,at:new Date().toISOString()}; }
 const PHCACHE={};
 async function photoURL(ph){ if(!ph) return null; const k=ph.path||ph.fileId; if(PHCACHE[k]) return PHCACHE[k];
+  if(ph.storage==='supabase'&&ph.bucket==='ast-photo'){ return PHCACHE[k]=APP.sb.storage.from('ast-photo').getPublicUrl(ph.path).data.publicUrl+'?t='+encodeURIComponent(ph.at||''); }
   if(ph.storage==='supabase'){ const {data,error}=await APP.sb.storage.from('ast-files').createSignedUrl(ph.path,3600); if(error) throw error; return PHCACHE[k]=data.signedUrl+'&t='+(ph.at||''); }
   const j=await driveCall({action:'get',id:ph.fileId}); return PHCACHE[k]='data:'+(j.mime||'image/jpeg')+';base64,'+j.data; }
 async function showPhoto(ph,box){ try{ const u=await photoURL(ph); box.outerHTML=`<img class="photo" src="${E(u)}" alt="รูปครุภัณฑ์" id="${box.id}">`; }catch(e){ box.textContent='โหลดรูปไม่ได้'; } }
@@ -607,6 +611,40 @@ function dispDialog(k){
       toast('บันทึกแล้ว'); el.remove(); render(); }catch(e){ alert(e.message); } };
 }
 
+/* ---------- GFMIS: จับคู่เลขสินทรัพย์กับครุภัณฑ์ ---------- */
+const GS={q:'',show:'unlinked'};
+function gfLinkedMap(){ const m=new Map(); list().forEach(r=>(r.data.gfmis||[]).forEach(g=>{ if(g.no) m.set(g.no,r); })); return m; }
+VIEWS.gfmis=el=>{
+  const R=(KV.gfmis||{}).report2566, rows=R?R.rows.filter(g=>g.sub==='0000'):[], lm=gfLinkedMap();
+  const th=S().thresholds; const need=list().filter(r=>C.isFinanceAsset(r.data,th)&&C.inRegisterAt(r.data,curFY())&&!(r.data.gfmis||[]).length);
+  el.innerHTML=`<div class="card"><h3 style="margin-top:0">เลขที่สินทรัพย์ GFMIS</h3><div class="kpi">
+    <div>ครุภัณฑ์ที่มีเลข GFMIS<b>${intc(list().filter(r=>(r.data.gfmis||[]).length).length)}</b></div>
+    <div>ถึงเกณฑ์แต่ยังไม่มีเลข<b>${intc(need.length)}</b></div>
+    <div>แถวในรายงาน GFMIS<b>${intc(rows.length)}</b></div><div>จับคู่แล้ว<b>${intc(rows.filter(g=>lm.has(g.no)).length)}</b></div></div>
+    <p class="small muted">${R?E(R.title):'ยังไม่มีรายงาน GFMIS (นำเข้าพร้อมไฟล์ import_assets.json)'} · คลิก "จับคู่" แล้วเลือกครุภัณฑ์ — ระบบเสนอรายการที่ชื่อคล้ายและราคาใกล้เคียงให้ก่อน</p>
+    <div class="row"><input id="gQ" placeholder="ค้นเลขสินทรัพย์/คำอธิบาย" value="${E(GS.q)}" style="flex:1"><select id="gShow"><option value="unlinked">ยังไม่จับคู่</option><option value="linked">จับคู่แล้ว</option><option value="all">ทั้งหมด</option></select>
+    <button class="b" id="gNeed">ส่งออก Excel: ถึงเกณฑ์แต่ยังไม่มีเลข</button></div></div><div id="gRes"></div>`;
+  $('#gShow').value=GS.show; let t; $('#gQ').oninput=e=>{ clearTimeout(t); t=setTimeout(()=>{ GS.q=e.target.value; drawGf(); },250); }; $('#gShow').onchange=e=>{ GS.show=e.target.value; drawGf(); };
+  $('#gNeed').onclick=()=>PRINT.exportList(need.map(r=>r.data),'ถึงเกณฑ์แต่ยังไม่มีเลข GFMIS'); drawGf();
+};
+function drawGf(){ const R=(KV.gfmis||{}).report2566; if(!R){ $('#gRes').innerHTML=''; return; } const lm=gfLinkedMap(), ts=C.terms(GS.q);
+  const rows=R.rows.filter(g=>g.sub==='0000').filter(g=>GS.show==='all'||(GS.show==='linked'?lm.has(g.no):!lm.has(g.no))).filter(g=>!ts.length||C.matchAll(g.no+' '+g.desc,ts));
+  $('#gRes').innerHTML=`<div class="card"><p class="small muted">${intc(rows.length)} แถว (แสดง 300)</p><table class="t"><thead><tr><th>เลขที่สินทรัพย์</th><th>คำอธิบาย (GFMIS)</th><th>วันเริ่มคิดค่าเสื่อม</th><th class="num">ค่าได้มา</th><th class="num">มูลค่าตามบัญชี</th><th>ครุภัณฑ์ในทะเบียน</th></tr></thead><tbody>
+  ${rows.slice(0,300).map(g=>{ const r=lm.get(g.no); return `<tr><td>${E(g.no)}</td><td>${E(g.desc)}</td><td>${E(dTH(g.start))}</td><td class="num">${money(g.cost)}</td><td class="num">${money(g.book)}</td><td>${r?`<a href="#" data-open="${r.id}">${E(r.data.code)}</a> ${E(r.data.name)}`:`<button class="b sm" data-link="${E(g.no)}">จับคู่</button>`}</td></tr>`; }).join('')}</tbody></table></div>`;
+  $$('#gRes [data-open]').forEach(a=>a.onclick=e=>{ e.preventDefault(); openAsset(a.dataset.open); });
+  $$('#gRes [data-link]').forEach(b=>b.onclick=()=>gfLinkDialog(R.rows.find(g=>g.no===b.dataset.link))); }
+function gfCandidates(g){ const words=C.norm(g.desc).replace(/วพ.?บ?.?สร.\S+/,'').split(/[\s,()]+/).filter(w=>w.length>1); const cost=num(g.cost);
+  return list().filter(r=>!(r.data.gfmis||[]).length).map(r=>{ const n=C.norm(r.data.name+' '+(r.data.spec||'')); let sc=words.filter(w=>n.includes(w)).length*2; const c=C.totalCost(r.data);
+    if(cost>1&&Math.abs(c-cost)<=1) sc+=5; else if(cost>1&&c&&Math.abs(c-cost)/cost<0.08) sc+=2; if(g.start&&r.data.acq&&Math.abs(new Date(g.start)-new Date(r.data.acq))<40*86400000) sc+=3; return {r,sc}; })
+    .filter(x=>x.sc>=3).sort((a,b)=>b.sc-a.sc).slice(0,15); }
+function gfLinkDialog(g){ const cand=gfCandidates(g);
+  const el=ov('จับคู่เลขสินทรัพย์ '+E(g.no),`<p><b>${E(g.desc)}</b><br><span class="small">เริ่มคิดค่าเสื่อม ${E(dTH(g.start))} · ค่าได้มา ${money(g.cost)} · อายุ ${E(g.life)}</span></p>
+    <div class="sec">รายการที่ระบบเสนอ</div><div id="glC">${cand.map(x=>`<div class="row small" style="margin:3px 0"><button class="b sm p" data-id="${x.r.id}">เลือก</button> ${E(x.r.data.code)} · ${E(x.r.data.name)} · ${money(C.totalCost(x.r.data))} · ${E(dTH(x.r.data.acq))} · ${E(placeText(x.r.data))}</div>`).join('')||'<span class="small muted">ไม่มีรายการที่คล้าย</span>'}</div>
+    <div class="sec">หรือค้นหาเอง</div><input id="glQ" style="width:100%" placeholder="เลข/ชื่อ"><div id="glR"></div>`);
+  const pick=async id=>{ const a=JSON.parse(JSON.stringify(A(id))); (a.gfmis=a.gfmis||[]).push({no:g.no,docNo:'',date:g.start||'',part:'',src:'จับคู่จากรายงาน GFMIS'}); addHist(a,'gfmis','ผูกเลขสินทรัพย์ GFMIS '+g.no); try{ await saveAsset(id,a); el.remove(); toast('จับคู่แล้ว'); drawGf(); }catch(e){ alert(e.message); } };
+  $$('#glC [data-id]',el).forEach(b=>b.onclick=()=>pick(b.dataset.id));
+  $('#glQ',el).oninput=e=>{ const ts=C.terms(e.target.value); const rs=ts.length?list().filter(r=>C.matchAll(searchText(r),ts)).slice(0,20):[]; $('#glR',el).innerHTML=rs.map(r=>`<div class="row small" style="margin:3px 0"><button class="b sm" data-id="${r.id}">เลือก</button> ${E(r.data.code)} · ${E(r.data.name)} · ${money(C.totalCost(r.data))}</div>`).join(''); $$('#glR [data-id]',el).forEach(b=>b.onclick=()=>pick(b.dataset.id)); }; }
+
 /* ---------- พิมพ์/ป้าย ---------- */
 const PS={src:'sel',cat:'',bld:'',room:'',fy:'',labelMode:'notyet'};
 VIEWS.print=el=>{
@@ -625,7 +663,7 @@ VIEWS.print=el=>{
   <div class="card"><h3 style="margin-top:0">ป้าย QR</h3><div class="row">
     <label><input type="radio" name="lm" value="notyet" ${PS.labelMode==='notyet'?'checked':''}> เฉพาะที่ยังไม่ได้พิมพ์ (และไม่มีป้าย QR เดิม)</label><label><input type="radio" name="lm" value="all" ${PS.labelMode==='all'?'checked':''}> ทั้งหมดในรายการ</label>
     <button class="b p" id="pLabel">พิมพ์ป้าย</button><button class="b" id="pMark">ทำเครื่องหมาย "พิมพ์ป้ายแล้ว"</button></div>
-    <p class="small muted">ขนาดป้าย: ${st.labelCols} คอลัมน์ × ${st.labelRows} แถว ต่อ A4 (ตั้งค่าได้) · สแกนแล้วเปิดหน้าครุภัณฑ์ในระบบนี้ (ต้องเข้าสู่ระบบ)</p></div>`;
+    <p class="small muted">ขนาดป้าย: ${st.labelCols} คอลัมน์ × ${st.labelRows} แถว ต่อ A4 (ตั้งค่าได้) · สแกนแล้วเปิดหน้าข้อมูลครุภัณฑ์ (q.html) — เจ้าหน้าที่กด "เปิดในระบบ" เพื่อแก้ไข</p></div>`;
   const ids=()=>{ if(PS.src==='sel') return [...LS.sel].filter(id=>ASSETS.has(id)); const ts=C.terms([PS.bld,PS.room].join(' '));
     return list().filter(r=>!C.OUT_STATUS[r.data.status]&&(!PS.cat||(r.data.cat||'ไม่ระบุ')===PS.cat)&&(!PS.fy||String(fyOf(r.data.acq))===PS.fy)&&(!ts.length||C.matchAll(placeText(r.data)+' '+(r.data.place||''),ts))).sort((a,b)=>String(a.data.code).localeCompare(String(b.data.code),'th',{numeric:true})).map(r=>r.id); };
   const upd=()=>{ $('#pN').textContent=`จำนวน ${intc(ids().length)} รายการ`; };
@@ -642,7 +680,7 @@ VIEWS.print=el=>{
 /* ---------- สแกน QR ---------- */
 let SCAN=null;
 function findByScan(v){ v=String(v||'').trim(); if(!v) return null;
-  try{ const u=new URL(v); const a=u.searchParams.get('a'); if(a&&/\/assets\/?$/.test(u.pathname)) v=a; }catch(e){}
+  try{ const u=new URL(v); const a=u.searchParams.get('a')||u.searchParams.get('c'); if(a&&/\/assets\/(q\.html|index\.html)?$/.test(u.pathname)) v=a; }catch(e){}
   if(ASSETS.has(v)) return ASSETS.get(v);
   const n=C.norm(v); const all=list();
   return all.find(r=>C.norm(r.data.code)===n)||all.find(r=>(r.data.qrLinks||[]).some(q=>C.norm(q.value)===n))||all.find(r=>(r.data.qrLinks||[]).some(q=>q.value&&n.includes(C.norm(q.value))))||null; }
@@ -721,6 +759,8 @@ VIEWS.settings=el=>{
     <label class="f">ป้าย QR: คอลัมน์<input id="sLc" type="number" value="${E(st.labelCols)}"></label><label class="f">ป้าย QR: แถว<input id="sLr" type="number" value="${E(st.labelRows)}"></label>
     <label class="f">รูปที่ 1 ขนาดสูงสุด (KB)<input id="sPkb" type="number" value="${E(st.photoMaxKB)}"></label>
     <label class="f"><span><input type="checkbox" id="sAllDrive" ${st.allPhotosDrive?'checked':''}> เก็บรูปทุกรูปในไดรฟ์ (เมื่อพื้นที่ระบบไม่พอ)</span></label>
+    <label class="f w2"><span><input type="checkbox" id="sPubQr" ${st.publicQr!==false?'checked':''}> สแกน QR แล้วคนทั่วไปเห็นข้อมูลครุภัณฑ์ได้โดยไม่ต้องเข้าสู่ระบบ (ไม่แสดงชื่อผู้รับผิดชอบรายบุคคล)</span></label>
+    <label class="f w2"><span><input type="checkbox" id="sPubV" ${st.publicVendor!==false?'checked':''}> แสดงชื่อ ที่อยู่ โทรศัพท์ผู้ขาย ในหน้าสแกน QR</span></label>
   </div>
   <div class="sec">ประเภทครุภัณฑ์และอายุการใช้งานเริ่มต้น (ปี) — ตารางของสถาบันพระบรมราชชนก (รอยืนยัน)</div>
   <div class="grid">${st.cats.map((c,i)=>`<label class="f">${E(c.name)}<input data-cat="${i}" type="number" value="${E(c.life??'')}"></label>`).join('')}</div>
@@ -731,6 +771,7 @@ VIEWS.settings=el=>{
   ${admin?`<div class="card"><h3 style="margin-top:0">ข้อมูล</h3><div class="row">
     <label class="b">นำเข้าทะเบียนครุภัณฑ์ (import_assets.json)<input type="file" id="imp" accept=".json" style="display:none"></label>
     <label class="b">นำเข้าการผูก QR ป้ายเดิม (CSV: เลขครุภัณฑ์,ค่า QR,ระบบ)<input type="file" id="impQr" accept=".csv,.txt" style="display:none"></label>
+    <label class="b">นำเข้ารูปครุภัณฑ์ (import_photos.json)<input type="file" id="impPh" accept=".json" style="display:none"></label>
     <button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div><div class="small" id="impMsg" style="margin-top:6px"></div></div>`:`<div class="card"><button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div>`}`;
   loadMembers();
   if(!admin) $$('#main .card:first-child input, #main .card:first-child textarea').forEach(i=>i.disabled=true);
@@ -738,7 +779,7 @@ VIEWS.settings=el=>{
     const d=Object.assign({},KV.settings.main||{},{org:$('#sOrg').value.trim(),govUnit:$('#sGov').value.trim(),phone:$('#sPhone').value.trim(),docPrefix:$('#sDocP').value.trim(),
       headOfficer:{name:$('#sHO').value.trim(),pos:$('#sHOp').value.trim()},deputy:{name:$('#sDP').value.trim(),pos:$('#sDPp').value.trim()},director:{name:$('#sDR').value.trim(),pos:$('#sDRp').value.trim(),pos2:$('#sDRp2').value.trim()},
       delegation:$('#sDel').value.trim(),buildings:sp($('#sBld').value),sections:sp($('#sSec').value),funds:sp($('#sFund').value),methods:sp($('#sMeth').value),driveUrl:$('#sDrive').value.trim(),
-      labelCols:num($('#sLc').value)||3,labelRows:num($('#sLr').value)||8,photoMaxKB:num($('#sPkb').value)||50,allPhotosDrive:$('#sAllDrive').checked,
+      labelCols:num($('#sLc').value)||3,labelRows:num($('#sLr').value)||8,photoMaxKB:num($('#sPkb').value)||50,allPhotosDrive:$('#sAllDrive').checked,publicQr:$('#sPubQr').checked,publicVendor:$('#sPubV').checked,
       cats:st.cats.map((c,i)=>({name:c.name,life:$(`[data-cat="${i}"]`).value?num($(`[data-cat="${i}"]`).value):null})),
       thresholds:st.thresholds.map((t,i)=>Object.assign({},t,{min:$(`[data-th="${i}"]`).value===''?null:num($(`[data-th="${i}"]`).value)}))});
     try{ await saveKV('settings','main',d); toast('บันทึกตั้งค่าแล้ว'); }catch(e){ alert(e.message); } };
@@ -746,6 +787,7 @@ VIEWS.settings=el=>{
   $('#exp').onclick=()=>{ const blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(),by:APP.me,assets:[...ASSETS.values()],kv:KV},null,0)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`สำรองทะเบียนครุภัณฑ์_${todayISO()}.json`; a.click(); };
   if($('#imp')) $('#imp').onchange=e=>importAssets(e.target.files[0]);
   if($('#impQr')) $('#impQr').onchange=e=>importQr(e.target.files[0]);
+  if($('#impPh')) $('#impPh').onchange=e=>importPhotos(e.target.files[0]);
 };
 async function loadMembers(){ const {data,error}=await APP.sb.from('ast_members').select('email,role,can_number').order('role'); const box=$('#mem'); if(!box) return;
   if(error) return box.textContent=error.message;
@@ -763,7 +805,17 @@ async function importAssets(file){
     if(error){ msg.innerHTML=`<span class="err">หยุดที่รายการ ${i+1}: ${E(error.message)}</span> (นำเข้าแล้ว ${ok}) — กดนำเข้าซ้ำได้ ระบบข้ามรายการที่นำเข้าแล้ว`; return; }
     data.forEach(r=>ASSETS.set(r.id,r)); ok+=data.length; msg.textContent=`นำเข้าแล้ว ${ok}/${todo.length}`;
   }
-  msg.textContent=`นำเข้าเสร็จ ${ok} รายการ`; toast('นำเข้าเสร็จ'); }
+  if(j.gfmisReport&&j.gfmisReport.rows){ try{ await saveKV('gfmis','report2566',j.gfmisReport); }catch(e){ msg.textContent+=' · บันทึกรายงาน GFMIS ไม่สำเร็จ: '+e.message; } }
+  msg.textContent=`นำเข้าเสร็จ ${ok} รายการ${j.gfmisReport?' + รายงาน GFMIS '+j.gfmisReport.rows.length+' แถว':''}`; toast('นำเข้าเสร็จ'); }
+async function importPhotos(file){ if(!file) return; const msg=$('#impMsg'); let j; try{ j=JSON.parse(await readText(file)); }catch(e){ return alert('อ่านไฟล์ไม่ได้'); }
+  let ok=0; const miss=[];
+  for(const p of j.photos||[]){ const r=list().find(x=>C.norm(x.data.code)===C.norm(p.code)); if(!r){ miss.push(p.code+' (ไม่พบเลข)'); continue; }
+    try{ const bin=atob(p.data); const u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i); const blob=new Blob([u8],{type:p.mime||'image/jpeg'});
+      let ph; if(p.slot===1&&!S().allPhotosDrive) ph=await putPhoto1(r.id,blob);
+      else { const a0=r.data; const jj=await driveCall({action:'upload',kind:'photo',folder:['รูปครุภัณฑ์',a0.cat||'ไม่ระบุประเภท'],name:`${safeName(a0.code)}_${p.slot}.jpg`,mime:'image/jpeg',data:p.data}); ph={storage:'drive',fileId:jj.id,at:todayISO()}; }
+      const a=JSON.parse(JSON.stringify(A(r.id))); a.photos=Object.assign({},a.photos,{[p.slot]:ph}); addHist(a,'photo','นำเข้ารูปที่ '+p.slot); await saveAsset(r.id,a); ok++; msg.textContent=`นำเข้ารูป ${ok}/${j.photos.length}`;
+    }catch(e){ miss.push(p.code+' รูปที่ '+p.slot+': '+(e.message||e)); } }
+  msg.textContent=`นำเข้ารูปแล้ว ${ok} รูป`+(miss.length?` · ไม่สำเร็จ ${miss.length}: ${miss.join(' ; ')}`:''); }
 async function importQr(file){ if(!file) return; const lines=(await readText(file)).split(/\r?\n/).map(l=>l.split(',')).filter(x=>x[0]&&x[1]); let ok=0,miss=[];
   for(const [code,val,sys] of lines){ const r=list().find(x=>C.norm(x.data.code)===C.norm(code)); if(!r){ miss.push(code); continue; } const a=JSON.parse(JSON.stringify(r.data)); if((a.qrLinks||[]).some(q=>q.value===val.trim())) continue; (a.qrLinks=a.qrLinks||[]).push({value:val.trim(),system:(sys||'').trim()}); try{ await saveAsset(r.id,a); ok++; }catch(e){ miss.push(code); } }
   $('#impMsg').textContent=`ผูก QR ${ok} รายการ${miss.length?` · ไม่พบ ${miss.length}: ${miss.slice(0,10).join(', ')}`:''}`; }

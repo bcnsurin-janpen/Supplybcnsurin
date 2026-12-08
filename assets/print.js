@@ -83,7 +83,7 @@ function forms(ids,type,depFy){
 function labels(ids){
   const st=S(), cols=st.labelCols||3, rows=st.labelRows||8, per=cols*rows; const as=ids.map(id=>({id,a:A(id)})).filter(x=>x.a);
   const base=location.origin+location.pathname.replace(/[^/]*$/,'');
-  const cell=({id,a})=>{ const key=a.code&&!a.legacyDup?a.code:id; const q=qrcode(0,'M'); q.addData(base+'?a='+encodeURIComponent(key),'Byte'); q.make();
+  const cell=({id,a})=>{ const key=a.code&&!a.legacyDup?a.code:id; const q=qrcode(0,'M'); q.addData(base+'q.html?c='+encodeURIComponent(key),'Byte'); q.make();
     return `<div class="lb"><div class="qr">${q.createSvgTag({cellSize:2,margin:0,scalable:true})}</div><div class="tx"><div class="org">${E(st.org)}</div><div class="cd">${E(a.code||'(รอกำหนดเลข)')}</div><div class="nm">${E(a.name)}</div></div></div>`; };
   let html=''; for(let i=0;i<as.length;i+=per){ html+=`<div class="sheet ${i+per<as.length?'pb':''}">${as.slice(i,i+per).map(cell).join('')}</div>`; }
   const h=(273/rows).toFixed(1);

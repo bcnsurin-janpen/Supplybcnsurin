@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>ข้อมูลครุภัณฑ์</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f7;color:#1d2421;font-family:"Sarabun","TH SarabunPSK","Leelawadee UI",Tahoma,sans-serif;font-size:16px;line-height:1.5}
+.wrap{max-width:560px;margin:0 auto;padding:12px}
+.head{display:flex;gap:12px;align-items:center;background:#fff;border-radius:10px;padding:10px 14px;margin-bottom:10px}
+.head img{width:56px;height:auto}.head b{font-size:17px;color:#1f4f6b}.head small{display:block;color:#5f6b66}
+.card{background:#fff;border-radius:10px;padding:14px}
+.photo{width:100%;max-height:320px;object-fit:contain;background:#f3f3f3;border-radius:8px;margin:6px 0 10px}
+table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid #e4e8e6;vertical-align:top}td.k{color:#5f6b66;width:42%;font-size:14.5px}
+.code{font-size:19px;font-weight:700;color:#1f4f6b;word-break:break-all}.name{font-size:18px;margin:2px 0 6px}
+.st{display:inline-block;font-size:13px;padding:1px 8px;border-radius:9px;background:#e3f3ea;color:#22704f}.st.bad{background:#fdeaea;color:#a3262a}
+.foot{text-align:center;margin:12px 0;font-size:14px}.foot a{color:#1f4f6b}.msg{padding:30px 10px;text-align:center;color:#5f6b66}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><img src="logo.jpg" alt="ตราวิทยาลัย"><div><b id="org">วิทยาลัยพยาบาลบรมราชชนนี สุรินทร์</b><small>ข้อมูลครุภัณฑ์ · ส่วนพัสดุและทรัพย์สิน</small></div></div>
+  <div class="card" id="box"><div class="msg">กำลังโหลดข้อมูล…</div></div>
+  <div class="foot"><a id="staff" href="./">สำหรับเจ้าหน้าที่พัสดุ: เปิดในระบบทะเบียนครุภัณฑ์</a></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../js/supabase-config.js"></script>
+<script>
+'use strict';
+(async function(){
+  const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const M=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+  const dTH=s=>{ const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s||''); return m?`${+m[3]} ${M[m[2]-1]} ${+m[1]+543}`:''; };
+  const money=x=>{ const n=parseFloat(String(x??'').replace(/,/g,'')); return isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท':''; };
+  const ST={use:'ใช้งาน',broken:'ชำรุด',deteriorated:'เสื่อมสภาพ',unneeded:'หมดความจำเป็น',lost:'สูญหาย',notfound:'ไม่พบ',disposing:'รอจำหน่าย',disposed:'จำหน่ายแล้ว',transferred:'โอนออก'};
+  const box=document.getElementById('box');
+  const key=new URLSearchParams(location.search).get('c')||new URLSearchParams(location.search).get('a')||'';
+  document.getElementById('staff').href='./?a='+encodeURIComponent(key);
+  if(!key){ box.innerHTML='<div class="msg">ไม่พบรหัสครุภัณฑ์ในลิงก์</div>'; return; }
+  try{
+    const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:false}});
+    const {data,error}=await sb.rpc('ast_public_asset',{p_key:key});
+    if(error) throw error;
+    if(!data||data.error){ box.innerHTML=`<div class="msg">${data&&data.error==='closed'?'ปิดการแสดงข้อมูลสาธารณะ — กรุณาติดต่อส่วนพัสดุและทรัพย์สิน':'ไม่พบข้อมูลครุภัณฑ์รหัสนี้'}<br><small>${E(key)}</small></div>`; return; }
+    const a=data; if(a.org) document.getElementById('org').textContent=a.org;
+    const join=(...x)=>x.filter(v=>v&&String(v).trim()).join(' / ');
+    const list=(arr,one)=>((Array.isArray(arr)&&arr.length)?arr.map(x=>x&&typeof x==='object'?x.no:x).filter(Boolean).join(', '):(one||''));
+    const place=join([a.building,a.floor?'ชั้น '+a.floor:'',a.room].filter(Boolean).join(' ')||a.place,a.section);
+    const photo=a.photo?`${SUPABASE_URL}/storage/v1/object/public/ast-photo/${encodeURIComponent(a.photo)}`:'';
+    const rows=[['ประเภทครุภัณฑ์',a.cat],['ชื่อครุภัณฑ์',a.name],['หมายเลขครุภัณฑ์',a.code],['เลขที่สินทรัพย์หลัก (รหัสครุภัณฑ์จากระบบ GFMIS)',list(a.gfmis)],
+      ['รายละเอียดครุภัณฑ์',a.spec],['ยี่ห้อ / รุ่น / หมายเลขเครื่อง',join(a.brand,a.model,a.serial)],['สถานที่ตั้ง / หน่วยงานที่รับผิดชอบ',place],
+      ['วันที่ได้มา',dTH(a.acq)],['ราคา',money(a.price)],['ประเภทเงิน',list(a.funds,a.fund)],['วิธีการได้มา',[list(a.methods,a.method),a.methodOther].filter(Boolean).join(', ')],
+      ['อายุการใช้งาน',a.life?a.life+' ปี':''],['ผู้ขาย',a.vendor],['ที่อยู่',a.vendorAddr],['เบอร์โทรศัพท์',a.vendorTel]];
+    const bad=['broken','deteriorated','lost','notfound','disposing','disposed','transferred'].includes(a.status);
+    box.innerHTML=`<div class="code">${E(a.code||'')}</div><div class="name">${E(a.name||'')} ${a.status?`<span class="st ${bad?'bad':''}">${E(ST[a.status]||a.status)}</span>`:''}</div>
+      ${photo?`<img class="photo" src="${E(photo)}" alt="รูปครุภัณฑ์">`:''}
+      <table>${rows.filter(r=>r[1]&&String(r[1]).trim()).map(r=>`<tr><td class="k">${E(r[0])}</td><td>${E(r[1])}</td></tr>`).join('')}</table>`;
+    document.title='ครุภัณฑ์ '+(a.code||'');
+  }catch(e){ box.innerHTML='<div class="msg">โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่</div>'; }
+})();
+</script>
+</body>
+</html>
