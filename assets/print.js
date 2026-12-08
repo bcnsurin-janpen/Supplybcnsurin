@@ -1,7 +1,9 @@
 /* ระบบทะเบียนครุภัณฑ์ — พิมพ์ทะเบียน รายงาน ป้าย QR และส่งออก Excel */
 'use strict';
 const PRINT=(()=>{
-const FONT='"TH SarabunIT๙","TH SarabunIT9","TH Sarabun New","TH SarabunPSK","Sarabun",sans-serif';
+// ทะเบียน/รายการ/ป้าย = เลขอารบิก (ฟอนต์ PSK) · บันทึกข้อความตามแบบหนังสือราชการ = เลขไทย (ฟอนต์ IT๙)
+const FONT='"TH SarabunPSK","TH Sarabun New","Tahoma",sans-serif';
+const FONT_IT='"TH SarabunIT๙","TH SarabunIT9","TH SarabunPSK","TH Sarabun New",sans-serif';
 const T=C.thaiNum;
 const BASE=`*{box-sizing:border-box}body{font-family:${FONT};font-size:15pt;line-height:1.2;margin:0;color:#000}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1px 4px;vertical-align:top}th{font-weight:700;text-align:center;vertical-align:middle}
@@ -12,12 +14,12 @@ thead{display:table-header-group}tfoot{display:table-footer-group}tr{page-break-
 .sig{text-align:center;margin-top:18px}.bar{border:1px solid #000;padding:2px 6px;font-size:13pt;margin:4px 0}
 @media screen{body{background:#eee}.page{background:#fff;margin:10px auto;padding:12mm;max-width:210mm}.land .page{max-width:297mm}.tools{position:sticky;top:0;background:#1f4f6b;color:#fff;padding:6px 10px;font-family:sans-serif;font-size:14px}}
 @media print{.tools{display:none}.page{padding:0}}`;
-function win(title,body,landscape,extraCss,keepArabic){
+function win(title,body,landscape,extraCss,thai){
   const w=window.open('','_blank'); if(!w){ alert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up สำหรับเว็บนี้'); return; }
-  w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${E(title)}</title><style>@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm 10mm}${BASE}${extraCss||''}</style></head><body class="${landscape?'land':''}"><div class="tools">${E(title)} · กด Ctrl+P เพื่อพิมพ์/บันทึกเป็น PDF (เลือกขนาด A4${landscape?' แนวนอน':''}) <button onclick="print()">พิมพ์</button></div>${body}</body></html>`);
+  w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${E(title)}</title><style>@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm 10mm}${BASE}${thai?`body{font-family:${FONT_IT}}`:''}${extraCss||''}</style></head><body class="${landscape?'land':''}"><div class="tools">${E(title)} · กด Ctrl+P เพื่อพิมพ์/บันทึกเป็น PDF (เลือกขนาด A4${landscape?' แนวนอน':''}) <button onclick="print()">พิมพ์</button></div>${body}</body></html>`);
   w.document.close();
-  // เอกสารราชการพิมพ์เป็นเลขไทยเสมอ (แม้เครื่องไม่มีฟอนต์ TH SarabunIT๙) ยกเว้นป้าย QR
-  if(!keepArabic&&w.document.createTreeWalker){ const tw=w.document.createTreeWalker(w.document.body,4); const ns=[]; while(tw.nextNode()) ns.push(tw.currentNode);
+  // บันทึกข้อความตามแบบหนังสือราชการ: แปลงเป็นเลขไทยทุกตัว (แม้เครื่องไม่มีฟอนต์ IT๙)
+  if(thai&&w.document.createTreeWalker){ const tw=w.document.createTreeWalker(w.document.body,4); const ns=[]; while(tw.nextNode()) ns.push(tw.currentNode);
     ns.forEach(n=>{ if(n.parentNode.closest&&n.parentNode.closest('.tools')) return; if(/[0-9]/.test(n.nodeValue)) n.nodeValue=T(n.nodeValue); }); }
   return w;
 }
@@ -80,7 +82,7 @@ function forms(ids,type,depFy){
   if(type==='register') return win('ทะเบียนครุภัณฑ์',registerSheets(as),true);
   if(type==='repair') body=as.map(repairPage).join('<div class="pb"></div>');
   if(type==='control'||type==='controlFront') body=as.map(a=>controlFront(a,depFy)+(type==='control'?'<div class="pb"></div>'+repairPage(a):'')).join('<div class="pb"></div>');
-  if(type==='all'){ win('ทะเบียนครุภัณฑ์',registerSheets(as),true); body=as.map(a=>controlFront(a,depFy)+'<div class="pb"></div>'+repairPage(a)).join('<div class="pb"></div>'); }
+  if(type==='all') return win('ทะเบียนครุภัณฑ์ + ทะเบียนคุมทรัพย์สิน + ประวัติการซ่อม',registerSheets(as)+'<div class="pb"></div>'+as.map(a=>controlFront(a,depFy)+'<div class="pb"></div>'+repairPage(a)).join('<div class="pb"></div>'),true);
   win(type==='repair'?'ประวัติการซ่อมบำรุงรักษาทรัพย์สิน':'ทะเบียนคุมทรัพย์สิน',body,true);
 }
 /* ---------- ป้าย QR ---------- */
@@ -91,7 +93,7 @@ function labels(ids){
     return `<div class="lb"><div class="qr">${q.createSvgTag({cellSize:2,margin:0,scalable:true})}</div><div class="tx"><div class="org">${E(st.org)}</div><div class="cd">${E(a.code||'(รอกำหนดเลข)')}</div><div class="nm">${E(a.name)}</div></div></div>`; };
   let html=''; for(let i=0;i<as.length;i+=per){ html+=`<div class="sheet ${i+per<as.length?'pb':''}">${as.slice(i,i+per).map(cell).join('')}</div>`; }
   const h=(273/rows).toFixed(1);
-  win('ป้าย QR ครุภัณฑ์ ('+as.length+')',html,false,`@page{margin:12mm 6mm}.sheet{display:grid;grid-template-columns:repeat(${cols},1fr);gap:0}.lb{height:${h}mm;border:1px dashed #bbb;display:flex;gap:4px;align-items:center;padding:2mm;overflow:hidden}.qr{width:${Math.min(+h-5,26)}mm;flex:none}.qr svg{width:100%;height:auto;display:block}.tx{font-size:11pt;line-height:1.05;overflow:hidden}.org{font-size:9pt}.cd{font-weight:700;font-size:11pt;word-break:break-all}.nm{font-size:10pt;max-height:2.2em;overflow:hidden}`,true);
+  win('ป้าย QR ครุภัณฑ์ ('+as.length+')',html,false,`@page{margin:12mm 6mm}.sheet{display:grid;grid-template-columns:repeat(${cols},1fr);gap:0}.lb{height:${h}mm;border:1px dashed #bbb;display:flex;gap:4px;align-items:center;padding:2mm;overflow:hidden}.qr{width:${Math.min(+h-5,26)}mm;flex:none}.qr svg{width:100%;height:auto;display:block}.tx{font-size:11pt;line-height:1.05;overflow:hidden}.org{font-size:9pt}.cd{font-weight:700;font-size:11pt;word-break:break-all}.nm{font-size:10pt;max-height:2.2em;overflow:hidden}`);
 }
 /* ---------- Excel (ไฟล์ .xls แบบตาราง ใช้ฟอนต์ TH SarabunPSK) ---------- */
 function xls(name,tables){
@@ -194,7 +196,7 @@ function inspReport(R){
     <tr><th>ลำดับ</th><th>รายการ</th><th>จำนวน</th><th>หน่วยนับ</th><th>ราคา:หน่วย (บาท)</th><th>ประเภทเงิน</th><th colspan="3">วัน เดือน ปี ที่ได้มา</th><th>หมายเลขครุภัณฑ์</th></tr></thead>
     <tbody>${listRows.replace(/<tr><td colspan="9">/g,'<tr><td colspan="10">')}<tr style="font-weight:700"><td colspan="2" class="num">รวมครุภัณฑ์ที่ชำรุด</td><td class="c">${totalN}</td><td></td><td class="num">${money(total)}</td><td>บาท</td><td colspan="4"></td></tr></tbody>
     <tfoot><tr class="nob"><td colspan="10" style="border:0">${committeeSig3(R)}</td></tr></tfoot></table></div>`:'';
-  win('รายงานผลการตรวจสอบพัสดุประจำปี '+fy,memo+summary+listPage,false,'.land .page{max-width:297mm}');
+  win('รายงานผลการตรวจสอบพัสดุประจำปี '+fy,memo+summary+listPage,false,'.land .page{max-width:297mm}',true);
 }
 function disposalList(c){ const as=(c.assetIds||[]).map(id=>A(id)).filter(Boolean); const tot=as.reduce((s,a)=>s+C.totalCost(a),0);
   win('บัญชีรายการจำหน่าย',`<div class="page"><h2>${E(S().org)}</h2><h2>บัญชีรายละเอียดครุภัณฑ์ — ${E(c.title)}</h2><table style="margin-top:6px;font-size:13.5pt"><thead><tr><th>ลำดับ</th><th>หมายเลขครุภัณฑ์</th><th>รายการ</th><th>จำนวน</th><th>ราคาต่อหน่วย</th><th>วันที่ได้มา</th><th>ประเภทเงิน</th><th>มูลค่าสุทธิ ${curFY()}</th><th>สภาพ</th></tr></thead><tbody>
