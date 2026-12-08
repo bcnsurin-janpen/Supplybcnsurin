@@ -86,14 +86,26 @@ function forms(ids,type,depFy){
   win(type==='repair'?'ประวัติการซ่อมบำรุงรักษาทรัพย์สิน':'ทะเบียนคุมทรัพย์สิน',body,true);
 }
 /* ---------- ป้าย QR ---------- */
-function labels(ids){
-  const st=S(), cols=st.labelCols||3, rows=st.labelRows||8, per=cols*rows; const as=ids.map(id=>({id,a:A(id)})).filter(x=>x.a);
+// ป้าย QR 3 ขนาดต่อกระดาษ A4: QR อยู่บน ข้อความ 3 บรรทัดอยู่ใต้ QR (เลขครุภัณฑ์ / ชื่อ / ยี่ห้อ รุ่น S/N)
+const LABEL_SIZES={
+  L:{t:'ใหญ่',cols:3,rows:5,qr:38,fs:[13,11.5,10.5]},
+  M:{t:'กลาง',cols:4,rows:7,qr:23,fs:[10.5,9.5,8.5]},
+  S:{t:'เล็ก',cols:6,rows:10,qr:15,fs:[7,6.5,6]}};
+function labelLine3(a){ return [a.brand?'ยี่ห้อ '+a.brand:'',a.model?'รุ่น '+a.model:'',a.serial?'S/N '+a.serial:''].filter(Boolean).join(' '); }
+function labels(ids,size){
+  const Z=LABEL_SIZES[size]||LABEL_SIZES[S().labelSize]||LABEL_SIZES.M, per=Z.cols*Z.rows; const as=ids.map(id=>({id,a:A(id)})).filter(x=>x.a);
   const base=location.origin+location.pathname.replace(/[^/]*$/,'');
-  const cell=({id,a})=>{ const key=a.code&&!a.legacyDup?a.code:id; const q=qrcode(0,'M'); q.addData(base+'q.html?c='+encodeURIComponent(key),'Byte'); q.make();
-    return `<div class="lb"><div class="qr">${q.createSvgTag({cellSize:2,margin:0,scalable:true})}</div><div class="tx"><div class="org">${E(st.org)}</div><div class="cd">${E(a.code||'(รอกำหนดเลข)')}</div><div class="nm">${E(a.name)}</div></div></div>`; };
+  const cell=({id,a})=>{ const key=a.code&&!a.legacyDup?a.code:id; const q=qrcode(0,Z===LABEL_SIZES.S?'L':'M'); q.addData(base+'q.html?c='+encodeURIComponent(key),'Byte'); q.make();
+    return `<div class="lb"><div class="qr">${q.createSvgTag({cellSize:2,margin:0,scalable:true})}</div><div class="l1">${E(a.code||'(รอกำหนดเลข)')}</div><div class="l2">${E(a.name)}</div><div class="l3">${E(labelLine3(a))}</div></div>`; };
   let html=''; for(let i=0;i<as.length;i+=per){ html+=`<div class="sheet ${i+per<as.length?'pb':''}">${as.slice(i,i+per).map(cell).join('')}</div>`; }
-  const h=(273/rows).toFixed(1);
-  win('ป้าย QR ครุภัณฑ์ ('+as.length+')',html,false,`@page{margin:12mm 6mm}.sheet{display:grid;grid-template-columns:repeat(${cols},1fr);gap:0}.lb{height:${h}mm;border:1px dashed #bbb;display:flex;gap:4px;align-items:center;padding:2mm;overflow:hidden}.qr{width:${Math.min(+h-5,26)}mm;flex:none}.qr svg{width:100%;height:auto;display:block}.tx{font-size:11pt;line-height:1.05;overflow:hidden}.org{font-size:9pt}.cd{font-weight:700;font-size:11pt;word-break:break-all}.nm{font-size:10pt;max-height:2.2em;overflow:hidden}`);
+  const h=(281/Z.rows).toFixed(2), w=(194/Z.cols).toFixed(2);
+  return win('ป้าย QR ครุภัณฑ์ ขนาด'+Z.t+' ('+as.length+' ป้าย, '+per+' ป้าย/A4)',html,false,`@page{size:A4 portrait;margin:8mm}
+.sheet{display:grid;grid-template-columns:repeat(${Z.cols},${w}mm);grid-auto-rows:${h}mm;width:194mm}
+.lb{border:1px dashed #bbb;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:1mm;overflow:hidden;text-align:center;line-height:1.15}
+.qr{width:${Z.qr}mm;height:${Z.qr}mm;margin-bottom:.8mm}.qr svg{width:100%;height:100%;display:block}
+.l1,.l2,.l3{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l1{font-weight:700;font-size:${Z.fs[0]}pt;white-space:normal;word-break:break-all;overflow:visible}.l2{font-size:${Z.fs[1]}pt}.l3{font-size:${Z.fs[2]}pt}
+@media screen{.sheet{background:#fff;margin:10px auto}}`);
 }
 /* ---------- Excel (ไฟล์ .xls แบบตาราง ใช้ฟอนต์ TH SarabunPSK) ---------- */
 function xls(name,tables){
@@ -205,5 +217,5 @@ function disposalList(c){ const as=(c.assetIds||[]).map(id=>A(id)).filter(Boolea
 function roomList(ids){ const as=ids.map(id=>A(id)).filter(Boolean); const by={}; as.forEach(a=>{ const k=placeText(a)||'ไม่ระบุที่ตั้ง'; (by[k]=by[k]||[]).push(a); });
   win('บัญชีครุภัณฑ์ประจำห้อง',Object.entries(by).sort((a,b)=>a[0].localeCompare(b[0],'th',{numeric:true})).map(([k,xs])=>`<div class="page pb"><h2>บัญชีครุภัณฑ์ประจำห้อง</h2><p class="c" style="margin:2px 0">${E(S().org)} · <b>${E(k)}</b></p><table style="font-size:14pt"><thead><tr><th>ที่</th><th>หมายเลขครุภัณฑ์</th><th>รายการ</th><th>ยี่ห้อ / รุ่น</th><th>จำนวน</th><th>ผู้รับผิดชอบ / ส่วนงาน</th></tr></thead><tbody>${xs.map((a,i)=>`<tr><td class="c">${i+1}</td><td>${E(a.code)}</td><td>${E(a.name)}</td><td>${E([a.brand,a.model].filter(Boolean).join(' '))}</td><td class="c">${E(a.qty||1)}</td><td>${E([a.owner,a.section].filter(Boolean).join(' / '))}</td></tr>`).join('')}</tbody></table>
   <p style="margin-top:20px">ผู้รับผิดชอบประจำห้อง ........................................ &nbsp; วันที่ ....................</p></div>`).join(''),false); }
-return {forms,labels,exportList,depXls,financeReport,financeXls,inspSheet,inspReport,disposalList,roomList,_controlFront:controlFront,_registerSheets:registerSheets,_financeData:financeData};
+return {LABEL_SIZES,forms,labels,exportList,depXls,financeReport,financeXls,inspSheet,inspReport,disposalList,roomList,_controlFront:controlFront,_registerSheets:registerSheets,_financeData:financeData};
 })();
