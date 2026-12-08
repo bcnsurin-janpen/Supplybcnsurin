@@ -124,7 +124,7 @@ async function loadPeople(){
   const seen=new Set(); PEOPLE=PEOPLE.filter(p=>!seen.has(p[0])&&seen.add(p[0]));
 }
 async function poll(){
-  if(!APP.started||document.hidden||$('.ov')) return;
+  if(!APP.started||APP.busy||document.hidden||$('.ov')) return;
   const since=APP.lastSync; APP.lastSync=new Date().toISOString();
   const a=await APP.sb.from('ast_assets').select('id,code,data,version,updated_at').gt('updated_at',since);
   const k=await APP.sb.from('ast_kv').select('kind,id,data,version,updated_at').gt('updated_at',since);
@@ -807,15 +807,16 @@ async function importAssets(file){
   }
   if(j.gfmisReport&&j.gfmisReport.rows){ try{ await saveKV('gfmis','report2566',j.gfmisReport); }catch(e){ msg.textContent+=' · บันทึกรายงาน GFMIS ไม่สำเร็จ: '+e.message; } }
   msg.textContent=`นำเข้าเสร็จ ${ok} รายการ${j.gfmisReport?' + รายงาน GFMIS '+j.gfmisReport.rows.length+' แถว':''}`; toast('นำเข้าเสร็จ'); }
-async function importPhotos(file){ if(!file) return; const msg=$('#impMsg'); let j; try{ j=JSON.parse(await readText(file)); }catch(e){ return alert('อ่านไฟล์ไม่ได้'); }
-  let ok=0; const miss=[];
+async function importPhotos(file){ if(!file) return; const msg={set textContent(t){ const m=$('#impMsg'); if(m) m.textContent=t; }, get textContent(){ const m=$('#impMsg'); return m?m.textContent:''; }}; let j; try{ j=JSON.parse(await readText(file)); }catch(e){ return alert('อ่านไฟล์ไม่ได้'); }
+  let ok=0; const miss=[]; APP.busy=true; try{
   for(const p of j.photos||[]){ const r=list().find(x=>C.norm(x.data.code)===C.norm(p.code)); if(!r){ miss.push(p.code+' (ไม่พบเลข)'); continue; }
     try{ const bin=atob(p.data); const u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i); const blob=new Blob([u8],{type:p.mime||'image/jpeg'});
       let ph; if(p.slot===1&&!S().allPhotosDrive) ph=await putPhoto1(r.id,blob);
       else { const a0=r.data; const jj=await driveCall({action:'upload',kind:'photo',folder:['รูปครุภัณฑ์',a0.cat||'ไม่ระบุประเภท'],name:`${safeName(a0.code)}_${p.slot}.jpg`,mime:'image/jpeg',data:p.data}); ph={storage:'drive',fileId:jj.id,at:todayISO()}; }
       const a=JSON.parse(JSON.stringify(A(r.id))); a.photos=Object.assign({},a.photos,{[p.slot]:ph}); addHist(a,'photo','นำเข้ารูปที่ '+p.slot); await saveAsset(r.id,a); ok++; msg.textContent=`นำเข้ารูป ${ok}/${j.photos.length}`;
     }catch(e){ miss.push(p.code+' รูปที่ '+p.slot+': '+(e.message||e)); } }
-  msg.textContent=`นำเข้ารูปแล้ว ${ok} รูป`+(miss.length?` · ไม่สำเร็จ ${miss.length}: ${miss.join(' ; ')}`:''); }
+  }finally{ APP.busy=false; }
+  const sum=`นำเข้ารูปแล้ว ${ok} รูป`+(miss.length?` · ไม่สำเร็จ ${miss.length}: ${miss.join(' ; ')}`:''); msg.textContent=sum; alert(sum); }
 async function importQr(file){ if(!file) return; const lines=(await readText(file)).split(/\r?\n/).map(l=>l.split(',')).filter(x=>x[0]&&x[1]); let ok=0,miss=[];
   for(const [code,val,sys] of lines){ const r=list().find(x=>C.norm(x.data.code)===C.norm(code)); if(!r){ miss.push(code); continue; } const a=JSON.parse(JSON.stringify(r.data)); if((a.qrLinks||[]).some(q=>q.value===val.trim())) continue; (a.qrLinks=a.qrLinks||[]).push({value:val.trim(),system:(sys||'').trim()}); try{ await saveAsset(r.id,a); ok++; }catch(e){ miss.push(code); } }
   $('#impMsg').textContent=`ผูก QR ${ok} รายการ${miss.length?` · ไม่พบ ${miss.length}: ${miss.slice(0,10).join(', ')}`:''}`; }
