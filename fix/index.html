@@ -407,7 +407,7 @@ async function afterLogin() {
   if (!ack) return privacyGate(em);
   ME = boot.me; SET = boot.settings || {}; RESP = boot.responsible || {}; rememberEmail(em);
   try { REQS = await rpc("fix_list"); } catch (e) { REQS = []; }
-  ROLE = "requester"; renderShell(); startPoll(); openDeepLink(); loadSurvey();
+  ROLE = "requester"; renderShell(); startPoll(); openDeepLink(); loadSurvey(); loadArea().then(function () { if (ROLE === "central") renderView(); });
 }
 async function logout() { stopPoll(); await sb.auth.signOut(); ME = null; REQS = []; PRINT_REP = null; ASSETS = null; SET = {}; RESP = {}; MEMBERS = []; EXPANDED = null; ASSIGN_PICKS = {}; IDENTITY = ""; ROLE = "requester"; closeGate(); showLogin(); }
 function startPoll() { stopPoll(); pollT = setInterval(function () { if (!document.hidden && !document.querySelector(".modal-overlay") && ME) reload(true); }, 30000); }
@@ -1006,11 +1006,11 @@ async function deleteRequestAction(id) {
 /* ---------- ส่วนกลาง (จ่ายงาน) ---------- */
 function centralHTML() {
   var editable = canAct("dispatcher"), queue = REQS.filter(function (r) { return r.status === "new"; });
-  return '<div class="card"><h2>📤 งานแจ้งซ่อมรอมอบหมาย (' + queue.length + ')</h2><p class="hint">เมื่อมอบหมายแล้ว ผู้เขียนใบส่งซ่อมและช่างจะเห็นงานทันที — เลือกช่างได้ 1-2 คนต่องาน</p>' + (!editable ? readonlyBanner("ส่วนกลาง (ผู้จ่ายงาน)") : "") +
+  return areaCardHTML() + '<div class="card"><h2>📤 งานแจ้งซ่อมรอมอบหมาย (' + queue.length + ')</h2><p class="hint">เมื่อมอบหมายแล้ว ผู้เขียนใบส่งซ่อมและช่างจะเห็นงานทันที — เลือกช่างได้ 1-2 คนต่องาน</p>' + (!editable ? readonlyBanner("ส่วนกลาง (ผู้จ่ายงาน)") : "") +
     (queue.length === 0 ? '<div class="empty">✅<br>ไม่มีงานรอมอบหมายในขณะนี้</div>' : queue.map(function (r) {
-      var sug = (SET.category_tech || {})[r.category] || ""; if (!ASSIGN_PICKS[r.id]) ASSIGN_PICKS[r.id] = { writer: "", techs: sug ? [sug] : [] }; var pick = ASSIGN_PICKS[r.id];
+      var sug = (SET.category_tech || {})[r.category] || "", owns = areaOwners(r), own = owns.join(" / "), ow = owns.map(writerByName).filter(Boolean)[0]; if (!ASSIGN_PICKS[r.id]) ASSIGN_PICKS[r.id] = { writer: ow ? ow.email : "", techs: sug ? [sug] : [] }; var pick = ASSIGN_PICKS[r.id];
       return '<div class="assign-row"><div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">' + whoCell(r) + " (" + esc(dash(r.requesterPosition)) + ") · " + esc(dash(r.location)) + '</div><div class="req-sub">หมวด: ' + esc(r.category) + " · แจ้งเมื่อ " + fmtDateTime(r.createdAt) + '</div><div style="margin-top:6px">' + detailBtn(r.id) + "</div></div>" +
-        '<div><label class="lab">ผู้เขียนใบส่งซ่อม</label><select class="inp" ' + (editable ? "" : "disabled") + " onchange=\"setWriterPick('" + r.id + '\',this.value)"><option value="">เลือก...</option>' + (RESP.writers || []).map(function (w) { return '<option value="' + attr(w.email) + '"' + (pick.writer === w.email ? " selected" : "") + ">" + esc(w.name) + "</option>"; }).join("") + "</select></div>" +
+        '<div><label class="lab">ผู้เขียนใบส่งซ่อม' + (own ? ' <span style="color:#c2410c;font-weight:600">(ผู้รับผิดชอบพื้นที่: ' + esc(own) + (ow ? "" : " — ไม่อยู่ในรายชื่อผู้เขียนในระบบ") + ")</span>" : "") + '</label><select class="inp" ' + (editable ? "" : "disabled") + " onchange=\"setWriterPick('" + r.id + '\',this.value)"><option value="">เลือก...</option>' + (RESP.writers || []).map(function (w) { return '<option value="' + attr(w.email) + '"' + (pick.writer === w.email ? " selected" : "") + ">" + esc(w.name) + "</option>"; }).join("") + "</select></div>" +
         '<div style="width:100%"><label class="lab">ช่างผู้รับผิดชอบ (1-2 คน) ' + (sug ? "(แนะนำตามหมวด)" : "") + '</label><div class="tech-check-list">' + (RESP.technicians || []).map(function (t) { return '<label><input type="checkbox" ' + (editable ? "" : "disabled") + (pick.techs.indexOf(t.email) >= 0 ? " checked" : "") + " onchange=\"toggleTechPick('" + r.id + "'," + jsAttr(t.email) + ',this.checked)"> ' + esc(t.name) + "</label>"; }).join("") + "</div>" +
         (editable ? '<button id="assignBtn-' + r.id + '" class="btn btn-primary btn-sm" style="margin-top:6px" ' + ((!pick.writer || !pick.techs.length) ? "disabled" : "") + " onclick=\"assignRequest('" + r.id + "')\">มอบหมาย</button>" : "") + "</div></div>";
     }).join("")) + "</div>";
@@ -1118,6 +1118,127 @@ async function loadAdminTab() {
     else if (ADMIN_TAB === "survey") { try { SV_ROUNDS = await rpc("fix_admin_survey_list"); } catch (e) { box.innerHTML = '<div class="msg err">' + esc(sql17Msg(e)) + "</div>"; return; } box.innerHTML = adminSurveyHTML(); }
     else box.innerHTML = locationsHTML();
   } catch (e) { box.textContent = errMsg(e); }
+}
+
+/* ---------- ผู้รับผิดชอบพื้นที่รายเดือน (SQL 18) — แท็บส่วนกลาง ---------- */
+var AREA = null, AREA_EDIT = null;
+var AREA_DEFAULT = [["1", "1"], ["1", "2"], ["1", "3"], ["2", "1"], ["2", "2"], ["2", "3"], ["2", "4"], ["2", "5"], ["3", "1"], ["3", "2"], ["3", "3"],
+  ["4", "G"], ["4", "1"], ["4", "2"], ["4", "3"], ["4", "4"], ["4", "5"], ["4", "6"], ["4", "7"], ["4", "8"], ["4", "9"], ["4", "10"], ["4", "ดาดฟ้า"]];
+var TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+function areaNorm(s) { return String(s == null ? "" : s).replace(/อาคาร|ตึก|ชั้น/g, "").replace(/\s+/g, "").toLowerCase(); }
+function nameNorm(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
+function curYM() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7); }
+function ymShift(ym, n) { var y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + "-" + ("0" + (m + 1)).slice(-2); }
+function thYM(ym) { return TH_MONTHS[+ym.slice(5, 7) - 1] + " " + (+ym.slice(0, 4) + 543); }
+function canEditArea() { return isAdmin() || hasGroup("dispatcher"); }
+async function loadArea() { if (!ME || !(isAdmin() || (ME.groups || []).length)) return; try { AREA = await rpc("fix_area_get"); } catch (e) { AREA = null; } }
+function areaFor(ym) {  /* เดือนที่ขอ ถ้ายังไม่กำหนด ใช้เดือนล่าสุดก่อนหน้า */
+  if (!AREA || !AREA.length) return null;
+  var exact = AREA.find(function (a) { return a.month === ym; }); if (exact) return { month: ym, rows: exact.rows || [], fallback: false };
+  var prev = AREA.filter(function (a) { return a.month < ym; })[0]; return prev ? { month: prev.month, rows: prev.rows || [], fallback: true } : null;
+}
+function areaOwners(r) {  /* รายชื่อผู้รับผิดชอบพื้นที่ของงาน (อาจมีมากกว่า 1 คน เช่น อาคาร 4 ชั้น G) */
+  var A = areaFor(curYM()); if (!A || !r) return [];
+  var b = areaNorm(r.locationBuilding), f = areaNorm(r.locationFloor), ar = areaNorm(r.locationArea), loc = areaNorm(r.location), out = [];
+  A.rows.forEach(function (x) {
+    var xb = areaNorm(x.b), xf = areaNorm(x.f); if (!x.o || !xb) return;
+    var ok = xf ? (xb === b && xf === f) : (xb === b || xb === ar || (loc && loc.indexOf(xb) >= 0));
+    if (ok && out.indexOf(nameNorm(x.o)) < 0) out.push(nameNorm(x.o));
+  });
+  if (!out.length && b && !f) { A.rows.forEach(function (x) { if (x.o && areaNorm(x.b) === b && out.indexOf(nameNorm(x.o)) < 0) out.push(nameNorm(x.o)); }); if (out.length > 1) out = []; }
+  return out;
+}
+function writerByName(n) { n = nameNorm(n); return n ? (RESP.writers || []).find(function (w) { return nameNorm(w.name) === n; }) : null; }
+function areaCardHTML() {
+  if (!AREA && !canEditArea()) return "";
+  var A = areaFor(curYM()), groups = {}, order = [];
+  (A ? A.rows : []).forEach(function (x) { var k = /^\d+$/.test(String(x.b || "").replace(/^อาคาร\s*/, "")) || x.f ? (x.b || "-") : "__other"; if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
+  if (groups.__other) { order = order.filter(function (k) { return k !== "__other"; }); order.push("__other"); }
+  Object.keys(groups).forEach(function (k) {  /* พื้นที่เดียวกันหลายคน (เช่น อาคาร 4 ชั้น G แบ่ง 2 คน) รวมเป็นบรรทัดเดียว */
+    var m = [], idx = {}; groups[k].forEach(function (x) { var kk = areaNorm(x.b) + "|" + areaNorm(x.f);
+      if (idx[kk] == null) { idx[kk] = m.length; m.push({ b: x.b, f: x.f, o: nameNorm(x.o) }); } else if (x.o) { var y = m[idx[kk]]; y.o = y.o ? y.o + " / " + nameNorm(x.o) : nameNorm(x.o); } });
+    groups[k] = m; });
+  var body = !A ? '<div class="hint">ยังไม่ได้กำหนดผู้รับผิดชอบพื้นที่' + (canEditArea() ? ' — กด "แก้ไข/นำเข้า" เพื่อเริ่ม' : "") + "</div>" :
+    (A.fallback ? '<div class="msg err" style="display:block;margin-bottom:8px">ยังไม่ได้กำหนดของเดือน' + thYM(curYM()) + " — แสดงของเดือน" + thYM(A.month) + " ไปก่อน</div>" : "") +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px">' + order.map(function (k) {
+      var isB = /^\d+$/.test(String(k).replace(/^อาคาร\s*/, ""));
+      return '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;background:#fff"><div style="font-weight:700;margin-bottom:4px">' + (k === "__other" ? "บริเวณอื่น ๆ" : (isB ? "อาคาร " : "") + esc(String(k).replace(/^อาคาร\s*/, ""))) + "</div>" +
+        groups[k].map(function (x) { return '<div style="display:flex;gap:8px;font-size:13.5px;line-height:1.7"><span style="min-width:62px;max-width:120px;color:#64748b">' + (x.f ? "ชั้น " + esc(String(x.f).replace(/^ชั้น\s*/, "")) : k === "__other" ? esc(x.b) : "ทั้งอาคาร") + "</span><span>" + (x.o ? esc(nameNorm(x.o)) : '<span class="hint">-</span>') + "</span></div>"; }).join("") + "</div>";
+    }).join("") + "</div>";
+  return '<details class="card" style="margin-bottom:14px;background:#fff7ed;border:1px solid #fed7aa" ' + (sessionStorageGet("areaClosed") ? "" : "open") + ' ontoggle="sessionStorageSet(\'areaClosed\', this.open ? \'\' : \'1\')">' +
+    '<summary style="cursor:pointer;font-weight:700;font-size:16px">👥 ผู้รับผิดชอบพื้นที่ เดือน' + thYM(A ? A.month : curYM()) + "</summary>" +
+    '<p class="hint" style="margin:6px 0 10px">ใช้ประกอบการเลือก "ผู้เขียนใบส่งซ่อม" — ระบบเลือกให้อัตโนมัติตามอาคาร/ชั้นของงาน เปลี่ยนเองได้ก่อนกดมอบหมาย</p>' + body +
+    (canEditArea() ? '<div style="margin-top:10px"><button class="btn btn-ghost btn-sm" onclick="openAreaEditor()">✏️ แก้ไข/นำเข้าจาก Excel</button></div>' : "") + "</details>";
+}
+function sessionStorageGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+function sessionStorageSet(k, v) { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch (e) {} }
+function openAreaEditor(ym) {
+  ym = ym || curYM(); var have = (AREA || []).find(function (a) { return a.month === ym; });
+  AREA_EDIT = { month: ym, rows: have ? have.rows.map(function (x) { return { b: x.b, f: x.f, o: nameNorm(x.o) }; }) : AREA_DEFAULT.map(function (x) { return { b: x[0], f: x[1], o: "" }; }), isNew: !have };
+  renderAreaEditor();
+}
+function areaNames() { var n = (RESP.writers || []).map(function (w) { return nameNorm(w.name); }); (AREA || []).forEach(function (a) { (a.rows || []).forEach(function (x) { if (x.o) n.push(nameNorm(x.o)); }); }); return n.filter(function (v, i) { return v && n.indexOf(v) === i; }); }
+function renderAreaEditor() {
+  var E = AREA_EDIT, names = areaNames();
+  $("modalRoot").innerHTML = '<div class="modal-overlay"><div class="modal-box" style="max-width:720px"><div class="modal-head"><h3>👥 ผู้รับผิดชอบพื้นที่</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><label class="field" style="margin:0"><span class="lab">เดือน</span><input type="month" id="arMonth" class="inp" value="' + attr(E.month) + '" onchange="areaSync();openAreaEditor(this.value)"></label>' +
+    '<button class="btn btn-ghost btn-sm" onclick="areaCopyPrev()">📋 คัดลอกจากเดือนก่อน</button>' +
+    '<label class="btn btn-ghost btn-sm" style="cursor:pointer">📥 นำเข้าจาก Excel<input type="file" accept=".xlsx" style="display:none" onchange="areaImport(this)"></label></div>' +
+    '<p class="hint">เดือน' + thYM(E.month) + (E.isNew ? " (ยังไม่เคยบันทึก)" : "") + ' • อาคารให้ใส่เลขหรือชื่อตามที่ใช้ในระบบ เช่น 1, 2, 4 • ชั้น เช่น 1, G, ดาดฟ้า • ไฟล์ Excel ใช้รูปแบบเดิม: คอลัมน์ A อาคาร, B ชั้น, C ผู้รับผิดชอบ (นำเข้าแผ่นงานแรกที่ชื่อมีเดือน หรือแผ่นงานที่เลือก)</p>' +
+    '<datalist id="arNames">' + names.map(function (n) { return '<option value="' + attr(n) + '">'; }).join("") + "</datalist>" +
+    '<div style="max-height:52vh;overflow:auto"><table class="simple"><thead><tr><th style="width:90px">อาคาร</th><th style="width:90px">ชั้น</th><th>ผู้รับผิดชอบ</th><th></th></tr></thead><tbody>' +
+    E.rows.map(function (x, i) { return "<tr><td><input class=\"inp\" data-ar=\"b\" data-i=\"" + i + "\" value=\"" + attr(x.b) + '" maxlength="100"></td><td><input class="inp" data-ar="f" data-i="' + i + '" value="' + attr(x.f) + '" maxlength="50"></td><td><input class="inp" list="arNames" data-ar="o" data-i="' + i + '" value="' + attr(x.o) + '" maxlength="150"' + (x.o && !writerByName(x.o) ? ' style="border-color:#f59e0b" title="ชื่อนี้ไม่ตรงกับรายชื่อผู้เขียนใบส่งซ่อมในระบบ ระบบจะแสดงชื่อ แต่เลือกให้อัตโนมัติไม่ได้"' : "") + '></td><td><button class="btn btn-ghost btn-sm" onclick="areaSync();AREA_EDIT.rows.splice(' + i + ',1);renderAreaEditor()" aria-label="ลบแถว">✕</button></td></tr>'; }).join("") +
+    "</tbody></table></div>" +
+    '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="areaSync();AREA_EDIT.rows.push({b:\'\',f:\'\',o:\'\'});renderAreaEditor()">➕ เพิ่มแถว</button></div>' +
+    '<p class="hint">กรอบสีส้ม = ชื่อไม่ตรงกับรายชื่อ "ผู้เขียนใบส่งซ่อม" ในระบบ (ตรวจการสะกด หรือเพิ่มสิทธิ์ผู้เขียนใบส่งซ่อมให้คนนั้นก่อน)</p>' +
+    '<div id="arMsg" class="msg" role="alert"></div><button class="btn btn-primary" onclick="areaSave()">💾 บันทึกเดือน' + thYM(E.month) + "</button></div></div></div>";
+}
+function areaSync() { if (!AREA_EDIT) return; document.querySelectorAll("#modalRoot [data-ar]").forEach(function (el) { var x = AREA_EDIT.rows[+el.dataset.i]; if (x) x[el.dataset.ar] = el.value.trim(); }); var m = $("arMonth"); if (m && m.value) AREA_EDIT.month = m.value; }
+function areaCopyPrev() {
+  areaSync(); var src = (AREA || []).filter(function (a) { return a.month < AREA_EDIT.month; })[0];
+  if (!src) { showToast("ไม่พบข้อมูลเดือนก่อนหน้า", true); return; }
+  AREA_EDIT.rows = src.rows.map(function (x) { return { b: x.b, f: x.f, o: nameNorm(x.o) }; }); renderAreaEditor(); showToast("คัดลอกจากเดือน" + thYM(src.month) + " แล้ว (ยังไม่บันทึก)");
+}
+async function areaSave() {
+  areaSync(); var msg = $("arMsg");
+  try { await rpc("fix_area_save", { p_month: AREA_EDIT.month, p_rows: AREA_EDIT.rows }); await loadArea(); closeModal(); ASSIGN_PICKS = {}; renderView(); showToast("บันทึกผู้รับผิดชอบพื้นที่เดือน" + thYM(AREA_EDIT.month) + " แล้ว"); }
+  catch (e) { msg.className = "msg err"; msg.textContent = /function|schema cache|not find/i.test(String(e.message || e)) ? "ยังไม่ได้รันไฟล์ SQL 18 ใน Supabase" : errMsg(e); }
+}
+/* นำเข้า .xlsx (แบบฟอร์มเดิม: A อาคาร, B ชั้น, C ผู้รับผิดชอบ; อาคารว่าง = อาคารเดียวกับแถวบน) */
+async function areaImport(inp) {
+  var file = inp.files && inp.files[0]; inp.value = ""; if (!file) return; areaSync();
+  try {
+    var JSZip = await loadJsZip(), zip = await JSZip.loadAsync(await file.arrayBuffer()), P = new DOMParser();
+    var xml = async function (p) { var f = zip.file(p); return f ? P.parseFromString(await f.async("string"), "application/xml") : null; };
+    var tag = function (d, t) { return Array.prototype.slice.call(d.getElementsByTagNameNS("*", t)); };
+    var wb = await xml("xl/workbook.xml"), rels = await xml("xl/_rels/workbook.xml.rels"), ss = await xml("xl/sharedStrings.xml");
+    var strs = ss ? tag(ss, "si").map(function (si) { return tag(si, "t").map(function (t) { return t.textContent; }).join(""); }) : [];
+    var sheets = tag(wb, "sheet").map(function (s) { return { name: s.getAttribute("name"), rid: s.getAttribute("r:id") || s.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id") }; });
+    var mm = TH_MONTHS[+AREA_EDIT.month.slice(5, 7) - 1], ab = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."][+AREA_EDIT.month.slice(5, 7) - 1];
+    var yy = String((+AREA_EDIT.month.slice(0, 4) + 543) % 100);
+    var pickSheet = sheets.find(function (s) { return s.name.indexOf(ab) >= 0 && s.name.indexOf(yy) >= 0; }) || sheets.find(function (s) { return s.name.indexOf(mm) >= 0 || s.name.indexOf(ab) >= 0; });
+    if (!pickSheet) {
+      var cand = sheets.filter(function (s) { return !/รายชื่อ|^sheet\d+$/i.test(s.name); });
+      var ans = prompt("ไม่พบแผ่นงานของเดือน" + thYM(AREA_EDIT.month) + "\nพิมพ์ชื่อแผ่นงานที่จะนำเข้า:\n" + sheets.map(function (s) { return "• " + s.name; }).join("\n"), cand.length ? cand[cand.length - 1].name : "");
+      pickSheet = sheets.find(function (s) { return s.name === (ans || "").trim(); }); if (!pickSheet) return;
+    }
+    var target = tag(rels, "Relationship").find(function (r) { return r.getAttribute("Id") === pickSheet.rid; }).getAttribute("Target").replace(/^\/?xl\//, "").replace(/^\//, "");
+    var sh = await xml("xl/" + target), cell = function (c) { if (!c) return ""; var t = c.getAttribute("t"), v = tag(c, "v")[0];
+      if (t === "s") return strs[+(v && v.textContent)] || ""; if (t === "inlineStr") return tag(c, "t").map(function (x) { return x.textContent; }).join(""); return v ? v.textContent : ""; };
+    var out = [], curB = "";
+    tag(sh, "row").forEach(function (row) {
+      var cs = {}; tag(row, "c").forEach(function (c) { var col = (c.getAttribute("r") || "").replace(/\d+/g, ""); cs[col] = cell(c).trim(); });
+      var a = cs.A || "", b = cs.B || "", o = cs.C || "";
+      if (/^ผู้รับผิดชอบ$/.test(o) || (/อาคาร|บริเวณ/.test(a) && /ชั้น/.test(b)) || (/อาคาร|บริเวณ|ผู้รับผิดชอบ/.test(a + b) && !o)) return;  /* หัวตาราง */
+      if (/ผู้รับผิดชอบพื้นที่/.test(a)) return;
+      if (a) curB = a; if (!b && !a) return; if (!curB) return;
+      out.push({ b: curB, f: b, o: nameNorm(o) });
+    });
+    if (!out.length) { showToast("ไม่พบข้อมูลในแผ่นงาน \"" + pickSheet.name + "\"", true); return; }
+    AREA_EDIT.rows = out; renderAreaEditor();
+    var named = out.filter(function (x) { return x.o; }).length;
+    showToast("นำเข้า " + out.length + " แถวจากแผ่นงาน \"" + pickSheet.name + "\" (มีชื่อผู้รับผิดชอบ " + named + " แถว) — ตรวจแล้วกดบันทึก");
+  } catch (e) { showToast("อ่านไฟล์ Excel ไม่สำเร็จ: " + errMsg(e), true); }
 }
 
 /* ---------- แบบสอบถามความพึงพอใจการใช้ระบบ (ไม่ระบุตัวตน • SQL 17 ฉบับ 2) ----------
