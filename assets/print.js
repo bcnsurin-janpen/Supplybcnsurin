@@ -2,10 +2,14 @@
 'use strict';
 const PRINT=(()=>{
 // ทะเบียน/รายการ/ป้าย = เลขอารบิก (ฟอนต์ PSK) · บันทึกข้อความตามแบบหนังสือราชการ = เลขไทย (ฟอนต์ IT๙)
-const FONT='"TH SarabunPSK","TH Sarabun New","Tahoma",sans-serif';
+// ฟอนต์ Sarabun ฝังมากับระบบ (OFL) — ตัวเลขเป็นอารบิกแน่นอน ไม่ขึ้นกับฟอนต์ในเครื่อง (บางเครื่องติดตั้ง TH SarabunPSK ที่แสดงเลขไทย)
+const FONT_DIR=location.origin+location.pathname.replace(/[^/]*$/,'')+'fonts/';
+const UR_TH='U+02D7,U+0303,U+0331,U+0E01-0E5B,U+200C-200D,U+25CC', UR_LAT='U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD';
+const FACES=[400,700].map(wt=>[['thai',UR_TH],['latin',UR_LAT]].map(([sub,ur])=>`@font-face{font-family:"SarabunReg";font-style:normal;font-weight:${wt};font-display:block;size-adjust:76%;src:url(${FONT_DIR}sarabun-${sub}-${wt}-normal.woff2) format("woff2");unicode-range:${ur}}`).join('')).join('');
+const FONT='"SarabunReg","TH Sarabun New","Tahoma",sans-serif';
 const FONT_IT='"TH SarabunIT๙","TH SarabunIT9","TH SarabunPSK","TH Sarabun New",sans-serif';
 const T=C.thaiNum;
-const BASE=`*{box-sizing:border-box}body{font-family:${FONT};font-size:15pt;line-height:1.2;margin:0;color:#000}
+const BASE=FACES+`*{box-sizing:border-box}body{font-family:${FONT};font-size:15pt;line-height:1.2;margin:0;color:#000}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:1px 4px;vertical-align:top}th{font-weight:700;text-align:center;vertical-align:middle}
 .num{text-align:right;white-space:nowrap}.c{text-align:center}.pb{page-break-after:always}.nob td,.nob th{border:0}
 h1,h2{margin:0;text-align:center}h1{font-size:20pt}h2{font-size:17pt}.dot{border-bottom:1px dotted #000;display:inline-block;min-width:60px;padding:0 4px}
@@ -14,9 +18,9 @@ thead{display:table-header-group}tfoot{display:table-footer-group}tr{page-break-
 .sig{text-align:center;margin-top:18px}.bar{border:1px solid #000;padding:2px 6px;font-size:13pt;margin:4px 0}
 @media screen{body{background:#eee}.page{background:#fff;margin:10px auto;padding:12mm;max-width:210mm}.land .page{max-width:297mm}.tools{position:sticky;top:0;background:#1f4f6b;color:#fff;padding:6px 10px;font-family:sans-serif;font-size:14px}}
 @media print{.tools{display:none}.page{padding:0}}`;
-function win(title,body,landscape,extraCss,thai){
-  const w=window.open('','_blank'); if(!w){ alert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up สำหรับเว็บนี้'); return; }
-  w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${E(title)}</title><style>@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm 10mm}${BASE}${thai?`body{font-family:${FONT_IT}}`:''}${extraCss||''}</style></head><body class="${landscape?'land':''}"><div class="tools">${E(title)} · กด Ctrl+P เพื่อพิมพ์/บันทึกเป็น PDF (เลือกขนาด A4${landscape?' แนวนอน':''}) <button onclick="print()">พิมพ์</button></div>${body}</body></html>`);
+function win(title,body,landscape,extraCss,thai,w0){
+  const w=w0||window.open('','_blank'); if(!w){ alert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up สำหรับเว็บนี้'); return; }
+  w.document.open(); w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${E(title)}</title><style>@page{size:A4 ${landscape?'landscape':'portrait'};margin:12mm 10mm}${BASE}${thai?`body{font-family:${FONT_IT}}`:''}${extraCss||''}</style></head><body class="${landscape?'land':''}"><div class="tools">${E(title)} · กด Ctrl+P เพื่อพิมพ์/บันทึกเป็น PDF (เลือกขนาด A4${landscape?' แนวนอน':''}) <button onclick="print()">พิมพ์</button></div>${body}</body></html>`);
   w.document.close();
   // บันทึกข้อความตามแบบหนังสือราชการ: แปลงเป็นเลขไทยทุกตัว (แม้เครื่องไม่มีฟอนต์ IT๙)
   if(thai&&w.document.createTreeWalker){ const tw=w.document.createTreeWalker(w.document.body,4); const ns=[]; while(tw.nextNode()) ns.push(tw.currentNode);
@@ -92,20 +96,31 @@ const LABEL_SIZES={
   M:{t:'กลาง',cols:4,rows:7,qr:23,fs:[10.5,9.5,8.5]},
   S:{t:'เล็ก',cols:6,rows:10,qr:15,fs:[7,6.5,6]}};
 function labelLine3(a){ return [a.brand?'ยี่ห้อ '+a.brand:'',a.model?'รุ่น '+a.model:'',a.serial?'S/N '+a.serial:''].filter(Boolean).join(' '); }
-function labels(ids,size){
-  const Z=LABEL_SIZES[size]||LABEL_SIZES[S().labelSize]||LABEL_SIZES.M, per=Z.cols*Z.rows; const as=ids.map(id=>({id,a:A(id)})).filter(x=>x.a);
+function labels(ids,size,start,w0){
+  size=LABEL_SIZES[size]?size:(LABEL_SIZES[S().labelSize]?S().labelSize:'M'); const Z=LABEL_SIZES[size], per=Z.cols*Z.rows;
+  start=Math.min(Math.max(1,parseInt(start)||1),per);
+  const as=ids.map(id=>({id,a:A(id)})).filter(x=>x.a);
   const base=location.origin+location.pathname.replace(/[^/]*$/,'');
-  const cell=({id,a})=>{ const key=a.code&&!a.legacyDup?a.code:id; const q=qrcode(0,Z===LABEL_SIZES.S?'L':'M'); q.addData(base+'q.html?c='+encodeURIComponent(key),'Byte'); q.make();
+  const cell=({id,a})=>{ const key=a.code&&!a.legacyDup?a.code:id; const q=qrcode(0,size==='S'?'L':'M'); q.addData(base+'q.html?c='+encodeURIComponent(key),'Byte'); q.make();
     return `<div class="lb"><div class="qr">${q.createSvgTag({cellSize:2,margin:0,scalable:true})}</div><div class="l1">${E(a.code||'(รอกำหนดเลข)')}</div><div class="l2">${E(a.name)}</div><div class="l3">${E(labelLine3(a))}</div></div>`; };
-  let html=''; for(let i=0;i<as.length;i+=per){ html+=`<div class="sheet ${i+per<as.length?'pb':''}">${as.slice(i,i+per).map(cell).join('')}</div>`; }
-  const h=(281/Z.rows).toFixed(2), w=(194/Z.cols).toFixed(2);
-  return win('ป้าย QR ครุภัณฑ์ ขนาด'+Z.t+' ('+as.length+' ป้าย, '+per+' ป้าย/A4)',html,false,`@page{size:A4 portrait;margin:8mm}
-.sheet{display:grid;grid-template-columns:repeat(${Z.cols},${w}mm);grid-auto-rows:${h}mm;width:194mm}
+  const cells=Array(start-1).fill('<div class="lb ghost"></div>').concat(as.map(cell));
+  while(cells.length%per) cells.push('<div class="lb ghost"></div>');
+  const pages=cells.length/per; let sheets=''; for(let i=0;i<cells.length;i+=per) sheets+=`<div class="sheet ${i+per<cells.length?'pb':''}">${cells.slice(i,i+per).join('')}</div>`;
+  const opts=Object.entries(LABEL_SIZES).map(([k,z])=>`<label style="margin-right:12px"><input type="radio" name="sz" value="${k}" ${k===size?'checked':''} onchange="opener.PRINT._relabel(window,this.value,1)"> ${z.t}: ${z.cols*z.rows} ป้าย/หน้า (${z.cols}×${z.rows}, QR ${z.qr/10} ซม.)</label>`).join('');
+  const startSel=`<select onchange="opener.PRINT._relabel(window,'${size}',this.value)">${Array.from({length:per},(_,i)=>`<option ${i+1===start?'selected':''}>${i+1}</option>`).join('')}</select>`;
+  const panel=`<div class="lbtools"><div><b>เลือกขนาดป้าย:</b> ${opts}</div>
+    <div style="margin-top:4px">เริ่มพิมพ์ที่ช่องที่ ${startSel} <span style="opacity:.8">(ใช้กระดาษสติกเกอร์ที่เหลือจากครั้งก่อน — ช่องก่อนหน้าเว้นว่าง)</span> · รวม <b>${as.length}</b> ป้าย = <b>${pages}</b> หน้า · ช่องจางคือช่องว่าง ไม่พิมพ์</div></div>`;
+  const w=win('ป้าย QR ครุภัณฑ์ ขนาด'+Z.t+' ('+as.length+' ป้าย, '+per+' ป้าย/หน้า)',panel+sheets,false,`@page{size:A4 portrait;margin:8mm}
+.lbtools{background:#fff8e1;border-bottom:1px solid #e0c97a;padding:6px 10px;font-family:Tahoma,sans-serif;font-size:13px}
+.sheet{display:grid;grid-template-columns:repeat(${Z.cols},${(194/Z.cols).toFixed(2)}mm);grid-auto-rows:${(281/Z.rows).toFixed(2)}mm;width:194mm}
 .lb{border:1px dashed #bbb;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:1mm;overflow:hidden;text-align:center;line-height:1.15}
+.lb.ghost{background:repeating-linear-gradient(45deg,#fafafa,#fafafa 6px,#f0f0f0 6px,#f0f0f0 12px);border-color:#ddd}
 .qr{width:${Z.qr}mm;height:${Z.qr}mm;margin-bottom:.8mm}.qr svg{width:100%;height:100%;display:block}
 .l1,.l2,.l3{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .l1{font-weight:700;font-size:${Z.fs[0]}pt;white-space:normal;word-break:break-all;overflow:visible}.l2{font-size:${Z.fs[1]}pt}.l3{font-size:${Z.fs[2]}pt}
-@media screen{.sheet{background:#fff;margin:10px auto}}`);
+@media screen{.sheet{background:#fff;margin:12mm auto;box-shadow:0 0 0 8mm #fff,0 0 0 calc(8mm + 1px) #ccc}}
+@media print{.lbtools{display:none}.lb.ghost{background:none;border-color:transparent}}`,false,w0);
+  if(w) w.__lblIds=ids; return w;
 }
 /* ---------- Excel (ไฟล์ .xls แบบตาราง ใช้ฟอนต์ TH SarabunPSK) ---------- */
 function xls(name,tables){
@@ -217,5 +232,6 @@ function disposalList(c){ const as=(c.assetIds||[]).map(id=>A(id)).filter(Boolea
 function roomList(ids){ const as=ids.map(id=>A(id)).filter(Boolean); const by={}; as.forEach(a=>{ const k=placeText(a)||'ไม่ระบุที่ตั้ง'; (by[k]=by[k]||[]).push(a); });
   win('บัญชีครุภัณฑ์ประจำห้อง',Object.entries(by).sort((a,b)=>a[0].localeCompare(b[0],'th',{numeric:true})).map(([k,xs])=>`<div class="page pb"><h2>บัญชีครุภัณฑ์ประจำห้อง</h2><p class="c" style="margin:2px 0">${E(S().org)} · <b>${E(k)}</b></p><table style="font-size:14pt"><thead><tr><th>ที่</th><th>หมายเลขครุภัณฑ์</th><th>รายการ</th><th>ยี่ห้อ / รุ่น</th><th>จำนวน</th><th>ผู้รับผิดชอบ / ส่วนงาน</th></tr></thead><tbody>${xs.map((a,i)=>`<tr><td class="c">${i+1}</td><td>${E(a.code)}</td><td>${E(a.name)}</td><td>${E([a.brand,a.model].filter(Boolean).join(' '))}</td><td class="c">${E(a.qty||1)}</td><td>${E([a.owner,a.section].filter(Boolean).join(' / '))}</td></tr>`).join('')}</tbody></table>
   <p style="margin-top:20px">ผู้รับผิดชอบประจำห้อง ........................................ &nbsp; วันที่ ....................</p></div>`).join(''),false); }
-return {LABEL_SIZES,forms,labels,exportList,depXls,financeReport,financeXls,inspSheet,inspReport,disposalList,roomList,_controlFront:controlFront,_registerSheets:registerSheets,_financeData:financeData};
+return {LABEL_SIZES,forms,labels,_relabel:(w,size,start)=>labels(w.__lblIds||[],size,start,w),exportList,depXls,financeReport,financeXls,inspSheet,inspReport,disposalList,roomList,_controlFront:controlFront,_registerSheets:registerSheets,_financeData:financeData};
 })();
+window.PRINT=PRINT;
