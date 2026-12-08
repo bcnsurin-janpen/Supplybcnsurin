@@ -27,7 +27,7 @@ const DEF_SETTINGS={
   driveUrl:'', headOfficer:{name:'',pos:'หัวหน้าเจ้าหน้าที่'}, deputy:{name:'',pos:'รองผู้อำนวยการด้านบริหารและยุทธศาสตร์'},
   director:{name:'',pos:'ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์',pos2:'ปฏิบัติราชการแทนอธิการบดีสถาบันพระบรมราชชนก'},
   delegation:'คำสั่งสถาบันพระบรมราชชนก ที่ ๖๒๔/๒๕๖๖ ลงวันที่ ๗ มีนาคม พ.ศ. ๒๕๖๖ เรื่อง มอบอำนาจการดำเนินการในเรื่องต่าง ๆ ให้ผู้อำนวยการวิทยาลัย ปฏิบัติราชการแทนอธิการบดีสถาบันพระบรมราชชนก ข้อ ๒ (๒.๑๙) การบริหารพัสดุ ตามกฎหมายว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ',
-  labelCols:3, labelRows:8, photoMaxKB:50
+  labelSize:'M', photoMaxKB:50
 };
 const S=()=>Object.assign({},DEF_SETTINGS,KV.settings.main||{});
 
@@ -333,7 +333,7 @@ function openAsset(id){
   <button class="b sm" id="repAdd">+ เพิ่มประวัติซ่อม (ก่อนมีระบบ/นอกระบบ)</button>
   ${a.history&&a.history.length?`<div class="sec">ประวัติการเปลี่ยนแปลง</div><div class="small" style="max-height:160px;overflow:auto">${a.history.slice().reverse().map(h=>`<div>${E(dTH(h.at.slice(0,10)))} ${E(h.at.slice(11,16))} · ${E((h.by||'').split('@')[0])} · ${E(h.text)}</div>`).join('')}</div>`:''}
   ${a.src?`<p class="small muted">นำเข้าจาก ${E(a.src)}</p>`:''}`;
-  const foot=`<button class="b p" id="fSave">บันทึก</button>${id?`<button class="b" id="fPrint">พิมพ์ทะเบียน…</button><button class="b" id="fLabel">พิมพ์ป้าย QR</button><button class="b" id="fDisp">แจ้งชำรุด/เสนอจำหน่าย</button>`:''}${id&&APP.role==='admin'&&!a.voided?'<button class="b d" id="fVoid" style="margin-left:auto">ยกเลิกรายการที่ลงผิด</button>':''}`;
+  const foot=`<button class="b p" id="fSave">บันทึก</button>${id?`<button class="b" id="fPrint">พิมพ์ทะเบียน…</button><span class="small" style="align-self:center">ป้าย QR:</span>${Object.entries(PRINT.LABEL_SIZES).map(([k,z])=>`<button class="b sm fLabel" data-sz="${k}">${z.t}</button>`).join('')}<button class="b" id="fDisp">แจ้งชำรุด/เสนอจำหน่าย</button>`:''}${id&&APP.role==='admin'&&!a.voided?'<button class="b d" id="fVoid" style="margin-left:auto">ยกเลิกรายการที่ลงผิด</button>':''}`;
   const el=ov(id?'ครุภัณฑ์ '+E(a.code||a.name):'ลงทะเบียนครุภัณฑ์ใหม่',body,foot,true);
   const gfDraw=()=>{ $('#gfBox',el).innerHTML=(a.gfmis||[]).map((g,i)=>`<div class="row small" style="margin:3px 0"><input placeholder="เลขที่สินทรัพย์ (12 หลัก)" value="${E(g.no)}" data-gf="${i}" data-k="no"><input placeholder="เลขที่เอกสาร" value="${E(g.docNo)}" data-gf="${i}" data-k="docNo"><input type="date" value="${E(g.date)}" data-gf="${i}" data-k="date"><input placeholder="ชิ้นย่อย (ถ้าแยก)" value="${E(g.part)}" data-gf="${i}" data-k="part"><button class="b sm d" data-gfdel="${i}">ลบ</button></div>`).join('')||'<span class="small muted">ยังไม่มี</span>';
     $$('[data-gf]',el).forEach(i=>i.oninput=()=>{ a.gfmis[+i.dataset.gf][i.dataset.k]=i.value.trim(); }); $$('[data-gfdel]',el).forEach(b=>b.onclick=()=>{ a.gfmis.splice(+b.dataset.gfdel,1); gfDraw(); }); };
@@ -372,7 +372,7 @@ function openAsset(id){
     catch(e){ $('#fSave',el).disabled=false; alert('บันทึกไม่สำเร็จ: '+(e.message||e)); }
   };
   if($('#fPrint',el)) $('#fPrint',el).onclick=()=>printMenu([id]);
-  if($('#fLabel',el)) $('#fLabel',el).onclick=()=>PRINT.labels([id]);
+  $$('.fLabel',el).forEach(b=>b.onclick=()=>PRINT.labels([id],b.dataset.sz));
   if($('#fDisp',el)) $('#fDisp',el).onclick=()=>{ el.remove(); newDisposal([id]); };
   if($('#fVoid',el)) $('#fVoid',el).onclick=async()=>{ const why=prompt('เหตุผลที่ยกเลิก (เช่น ลงซ้ำ/ลงผิด) — รายการจะถูกซ่อน ไม่ถูกลบจริง'); if(!why) return; const cur=JSON.parse(JSON.stringify(a)); cur.voided=true; addHist(cur,'void','ยกเลิกรายการ: '+why); try{ await saveAsset(id,cur); el.remove(); render(); }catch(e){ alert(e.message); } };
 }
@@ -646,7 +646,7 @@ function gfLinkDialog(g){ const cand=gfCandidates(g);
   $('#glQ',el).oninput=e=>{ const ts=C.terms(e.target.value); const rs=ts.length?list().filter(r=>C.matchAll(searchText(r),ts)).slice(0,20):[]; $('#glR',el).innerHTML=rs.map(r=>`<div class="row small" style="margin:3px 0"><button class="b sm" data-id="${r.id}">เลือก</button> ${E(r.data.code)} · ${E(r.data.name)} · ${money(C.totalCost(r.data))}</div>`).join(''); $$('#glR [data-id]',el).forEach(b=>b.onclick=()=>pick(b.dataset.id)); }; }
 
 /* ---------- พิมพ์/ป้าย ---------- */
-const PS={src:'sel',cat:'',bld:'',room:'',fy:'',labelMode:'notyet'};
+const PS={src:'sel',cat:'',bld:'',room:'',fy:'',labelMode:'notyet',labelSize:''};
 VIEWS.print=el=>{
   const st=S(); const cats=[...new Set(list().map(r=>r.data.cat||'ไม่ระบุ'))].sort((a,b)=>a.localeCompare(b,'th'));
   el.innerHTML=`<div class="card"><h3 style="margin-top:0">เลือกรายการที่จะพิมพ์</h3><div class="row">
@@ -662,18 +662,19 @@ VIEWS.print=el=>{
     <p class="small muted">ค่าเสื่อมในทะเบียนคุมทรัพย์สินพิมพ์ถึงปีงบ <input id="pDepFy" style="width:70px" value="${curFY()}"> (ต่ำกว่าเกณฑ์พิมพ์ค่าเสื่อมรายตัว พร้อมหมายเหตุ "เพื่อการบริหารพัสดุ")</p></div>
   <div class="card"><h3 style="margin-top:0">ป้าย QR</h3><div class="row">
     <label><input type="radio" name="lm" value="notyet" ${PS.labelMode==='notyet'?'checked':''}> เฉพาะที่ยังไม่ได้พิมพ์ (และไม่มีป้าย QR เดิม)</label><label><input type="radio" name="lm" value="all" ${PS.labelMode==='all'?'checked':''}> ทั้งหมดในรายการ</label>
+    <span>ขนาด</span>${Object.entries(PRINT.LABEL_SIZES).map(([k,z])=>`<label><input type="radio" name="lsz" value="${k}" ${(PS.labelSize||st.labelSize||'M')===k?'checked':''}> ${z.t} (${z.cols*z.rows} ป้าย/A4, QR ${z.qr} มม.)</label>`).join('')}
     <button class="b p" id="pLabel">พิมพ์ป้าย</button><button class="b" id="pMark">ทำเครื่องหมาย "พิมพ์ป้ายแล้ว"</button></div>
-    <p class="small muted">ขนาดป้าย: ${st.labelCols} คอลัมน์ × ${st.labelRows} แถว ต่อ A4 (ตั้งค่าได้) · สแกนแล้วเปิดหน้าข้อมูลครุภัณฑ์ (q.html) — เจ้าหน้าที่กด "เปิดในระบบ" เพื่อแก้ไข</p></div>`;
+    <p class="small muted">ป้าย: QR อยู่บน ใต้ QR 3 บรรทัด = เลขครุภัณฑ์ / ชื่อ / ยี่ห้อ รุ่น S/N · ป้ายเล็กใช้กับครุภัณฑ์ขนาดเล็ก (ควรลองสแกนก่อนพิมพ์จำนวนมาก) · สแกนแล้วเปิดหน้าข้อมูลครุภัณฑ์ (q.html) — เจ้าหน้าที่กด "เปิดในระบบ" เพื่อแก้ไข</p></div>`;
   const ids=()=>{ if(PS.src==='sel') return [...LS.sel].filter(id=>ASSETS.has(id)); const ts=C.terms([PS.bld,PS.room].join(' '));
     return list().filter(r=>!C.OUT_STATUS[r.data.status]&&(!PS.cat||(r.data.cat||'ไม่ระบุ')===PS.cat)&&(!PS.fy||String(fyOf(r.data.acq))===PS.fy)&&(!ts.length||C.matchAll(placeText(r.data)+' '+(r.data.place||''),ts))).sort((a,b)=>String(a.data.code).localeCompare(String(b.data.code),'th',{numeric:true})).map(r=>r.id); };
   const upd=()=>{ $('#pN').textContent=`จำนวน ${intc(ids().length)} รายการ`; };
-  $$('[name=psrc]').forEach(r=>r.onchange=()=>{ PS.src=r.value; upd(); }); $$('[name=lm]').forEach(r=>r.onchange=()=>{ PS.labelMode=r.value; });
+  $$('[name=psrc]').forEach(r=>r.onchange=()=>{ PS.src=r.value; upd(); }); $$('[name=lm]').forEach(r=>r.onchange=()=>{ PS.labelMode=r.value; }); $$('[name=lsz]').forEach(r=>r.onchange=()=>{ PS.labelSize=r.value; });
   [['pCat','cat'],['pBld','bld'],['pRoom','room'],['pFy','fy']].forEach(([i,k])=>$('#'+i).oninput=e=>{ PS[k]=e.target.value.trim(); PS.src='filter'; $$('[name=psrc]')[1].checked=true; upd(); });
   upd();
   $$('[data-f]',el).forEach(b=>b.onclick=()=>{ const x=ids(); if(!x.length) return toast('ไม่มีรายการ'); if(x.length>400&&!confirm(`พิมพ์ ${x.length} รายการ อาจใช้เวลานาน ดำเนินการต่อ?`)) return; PRINT.forms(x,b.dataset.f,+$('#pDepFy').value||curFY()); });
   $('#pRoomList').onclick=()=>{ const x=ids(); if(!x.length) return toast('ไม่มีรายการ'); PRINT.roomList(x); };
   const labelIds=()=>ids().filter(id=>{ const a=A(id); return PS.labelMode==='all'||(!a.labelPrinted&&!(a.qrLinks||[]).length); });
-  $('#pLabel').onclick=()=>{ const x=labelIds(); if(!x.length) return toast('ไม่มีรายการที่ต้องพิมพ์ป้าย'); PRINT.labels(x); };
+  $('#pLabel').onclick=()=>{ const x=labelIds(); if(!x.length) return toast('ไม่มีรายการที่ต้องพิมพ์ป้าย'); PRINT.labels(x,PS.labelSize||S().labelSize); };
   $('#pMark').onclick=async()=>{ const x=labelIds(); if(!x.length) return toast('ไม่มีรายการ'); if(!confirm(`ทำเครื่องหมายพิมพ์ป้ายแล้ว ${x.length} รายการ?`)) return; let n=0; for(const id of x){ const a=JSON.parse(JSON.stringify(A(id))); a.labelPrinted=todayISO(); try{ await saveAsset(id,a); n++; }catch(e){} } toast('บันทึก '+n+' รายการ'); };
 };
 
@@ -756,7 +757,7 @@ VIEWS.settings=el=>{
     <label class="f w2">อาคาร (คั่นด้วย ,)<input id="sBld" value="${E(st.buildings.join(', '))}"></label><label class="f w2">ส่วน/งาน (คั่นด้วย ,)<input id="sSec" value="${E((st.sections||[]).join(', '))}"></label>
     <label class="f w2">ประเภทเงิน (ช่องติ๊ก คั่นด้วย ,)<input id="sFund" value="${E(st.funds.join(', '))}"></label><label class="f w2">วิธีการได้มา (ช่องติ๊ก คั่นด้วย ,)<input id="sMeth" value="${E(st.methods.join(', '))}"></label>
     <label class="f w4">ลิงก์สคริปต์ Google Drive (เว็บแอป Apps Script ของ dura@)<input id="sDrive" value="${E(st.driveUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
-    <label class="f">ป้าย QR: คอลัมน์<input id="sLc" type="number" value="${E(st.labelCols)}"></label><label class="f">ป้าย QR: แถว<input id="sLr" type="number" value="${E(st.labelRows)}"></label>
+    <label class="f">ขนาดป้าย QR เริ่มต้น<select id="sLsz">${Object.entries(PRINT.LABEL_SIZES).map(([k,z])=>`<option value="${k}" ${(st.labelSize||'M')===k?'selected':''}>${z.t} (${z.cols*z.rows} ป้าย/A4)</option>`).join('')}</select></label>
     <label class="f">รูปที่ 1 ขนาดสูงสุด (KB)<input id="sPkb" type="number" value="${E(st.photoMaxKB)}"></label>
     <label class="f"><span><input type="checkbox" id="sAllDrive" ${st.allPhotosDrive?'checked':''}> เก็บรูปทุกรูปในไดรฟ์ (เมื่อพื้นที่ระบบไม่พอ)</span></label>
     <label class="f w2"><span><input type="checkbox" id="sPubQr" ${st.publicQr!==false?'checked':''}> สแกน QR แล้วคนทั่วไปเห็นข้อมูลครุภัณฑ์ได้โดยไม่ต้องเข้าสู่ระบบ (ไม่แสดงชื่อผู้รับผิดชอบรายบุคคล)</span></label>
@@ -779,7 +780,7 @@ VIEWS.settings=el=>{
     const d=Object.assign({},KV.settings.main||{},{org:$('#sOrg').value.trim(),govUnit:$('#sGov').value.trim(),phone:$('#sPhone').value.trim(),docPrefix:$('#sDocP').value.trim(),
       headOfficer:{name:$('#sHO').value.trim(),pos:$('#sHOp').value.trim()},deputy:{name:$('#sDP').value.trim(),pos:$('#sDPp').value.trim()},director:{name:$('#sDR').value.trim(),pos:$('#sDRp').value.trim(),pos2:$('#sDRp2').value.trim()},
       delegation:$('#sDel').value.trim(),buildings:sp($('#sBld').value),sections:sp($('#sSec').value),funds:sp($('#sFund').value),methods:sp($('#sMeth').value),driveUrl:$('#sDrive').value.trim(),
-      labelCols:num($('#sLc').value)||3,labelRows:num($('#sLr').value)||8,photoMaxKB:num($('#sPkb').value)||50,allPhotosDrive:$('#sAllDrive').checked,publicQr:$('#sPubQr').checked,publicVendor:$('#sPubV').checked,
+      labelSize:$('#sLsz').value||'M',photoMaxKB:num($('#sPkb').value)||50,allPhotosDrive:$('#sAllDrive').checked,publicQr:$('#sPubQr').checked,publicVendor:$('#sPubV').checked,
       cats:st.cats.map((c,i)=>({name:c.name,life:$(`[data-cat="${i}"]`).value?num($(`[data-cat="${i}"]`).value):null})),
       thresholds:st.thresholds.map((t,i)=>Object.assign({},t,{min:$(`[data-th="${i}"]`).value===''?null:num($(`[data-th="${i}"]`).value)}))});
     try{ await saveKV('settings','main',d); toast('บันทึกตั้งค่าแล้ว'); }catch(e){ alert(e.message); } };
