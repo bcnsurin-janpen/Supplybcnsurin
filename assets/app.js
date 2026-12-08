@@ -773,7 +773,10 @@ VIEWS.settings=el=>{
     <label class="b">นำเข้าทะเบียนครุภัณฑ์ (import_assets.json)<input type="file" id="imp" accept=".json" style="display:none"></label>
     <label class="b">นำเข้าการผูก QR ป้ายเดิม (CSV: เลขครุภัณฑ์,ค่า QR,ระบบ)<input type="file" id="impQr" accept=".csv,.txt" style="display:none"></label>
     <label class="b">นำเข้ารูปครุภัณฑ์ (import_photos.json)<input type="file" id="impPh" accept=".json" style="display:none"></label>
-    <button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div><div class="small" id="impMsg" style="margin-top:6px"></div></div>`:`<div class="card"><button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div>`}`;
+    <button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button>
+    <label class="b d">กู้คืนจากไฟล์สำรอง<input type="file" id="restore" accept=".json" style="display:none"></label></div>
+    <p class="small muted" style="margin:6px 0 0">ไฟล์สำรองอัตโนมัติทุกคืนอยู่ในไดรฟ์ dura@ → สำรองข้อมูลเว็บพัสดุ (ห้ามแชร์) → 07 ระบบทะเบียนครุภัณฑ์ (assets) → สำรองข้อมูล · กู้คืนจะแสดงจำนวนรายการที่ต่างจากปัจจุบันให้ยืนยันก่อน</p>
+    <div class="small" id="impMsg" style="margin-top:6px"></div></div>`:`<div class="card"><button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div>`}`;
   loadMembers();
   if(!admin) $$('#main .card:first-child input, #main .card:first-child textarea').forEach(i=>i.disabled=true);
   if($('#sSave')) $('#sSave').onclick=async()=>{ const sp=s=>s.split(',').map(x=>x.trim()).filter(Boolean);
@@ -789,6 +792,7 @@ VIEWS.settings=el=>{
   if($('#imp')) $('#imp').onchange=e=>importAssets(e.target.files[0]);
   if($('#impQr')) $('#impQr').onchange=e=>importQr(e.target.files[0]);
   if($('#impPh')) $('#impPh').onchange=e=>importPhotos(e.target.files[0]);
+  if($('#restore')) $('#restore').onchange=e=>restoreBackup(e.target.files[0]);
 };
 async function loadMembers(){ const {data,error}=await APP.sb.from('ast_members').select('email,role,can_number').order('role'); const box=$('#mem'); if(!box) return;
   if(error) return box.textContent=error.message;
@@ -818,6 +822,24 @@ async function importPhotos(file){ if(!file) return; const msg={set textContent(
     }catch(e){ miss.push(p.code+' รูปที่ '+p.slot+': '+(e.message||e)); } }
   }finally{ APP.busy=false; }
   const sum=`นำเข้ารูปแล้ว ${ok} รูป`+(miss.length?` · ไม่สำเร็จ ${miss.length}: ${miss.join(' ; ')}`:''); msg.textContent=sum; alert(sum); }
+// กู้คืน: ใช้ไฟล์จากปุ่ม "สำรองข้อมูลทั้งหมด" หรือไฟล์สำรองอัตโนมัติ (รูปแบบเดียวกัน)
+// เขียนทับเฉพาะรายการที่ต่างจากปัจจุบัน + เพิ่มรายการที่หายไป · รายการที่มีอยู่แต่ไม่อยู่ในไฟล์ไม่แตะ (ลบครุภัณฑ์ไม่ได้)
+async function restoreBackup(file){ if(!file) return; if(APP.role!=='admin') return alert('เฉพาะผู้ดูแลสูงสุด');
+  let j; try{ j=JSON.parse(await readText(file)); }catch(e){ return alert('อ่านไฟล์ไม่ได้'); }
+  if(!Array.isArray(j.assets)||!j.kv) return alert('ไฟล์นี้ไม่ใช่ไฟล์สำรองของระบบทะเบียนครุภัณฑ์');
+  const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+  const chg=[], add=[]; j.assets.forEach(r=>{ if(!r||!r.id||!r.data) return; const cur=ASSETS.get(r.id); if(!cur) add.push(r); else if(!same(cur.data,r.data)) chg.push(r); });
+  const kchg=[]; Object.entries(j.kv).forEach(([kind,o])=>Object.entries(o||{}).forEach(([id,data])=>{ if(!same((KV[kind]||{})[id],data)) kchg.push({kind,id,data}); }));
+  const extra=[...ASSETS.keys()].filter(id=>!j.assets.some(r=>r.id===id)).length;
+  if(!chg.length&&!add.length&&!kchg.length) return alert('ข้อมูลในไฟล์ตรงกับข้อมูลปัจจุบันทุกรายการ ไม่ต้องกู้คืน');
+  if(!confirm(`กู้คืนจากไฟล์สำรองวันที่ ${dTH((j.exportedAt||'').slice(0,10))||'?'}\n\n• ครุภัณฑ์ที่ข้อมูลต่างจากปัจจุบัน ${chg.length} รายการ (จะถูกเขียนทับด้วยข้อมูลในไฟล์)\n• ครุภัณฑ์ที่หายไป ${add.length} รายการ (จะเพิ่มกลับ)\n• ข้อมูลอื่น (ตั้งค่า เลขล่าสุด รอบตรวจ ฯลฯ) ${kchg.length} รายการ\n• รายการที่มีในระบบแต่ไม่มีในไฟล์ ${extra} รายการ (ไม่แตะ)\n\nแนะนำ: กด "สำรองข้อมูลทั้งหมด" เก็บข้อมูลปัจจุบันไว้ก่อน\nยืนยันกู้คืน?`)) return;
+  const msg=$('#impMsg'); APP.busy=true; let ok=0; const err=[];
+  try{
+    for(const r of chg){ try{ const d=JSON.parse(JSON.stringify(r.data)); await saveAsset(r.id,d); ok++; }catch(e){ err.push((r.data.code||r.id)+': '+e.message); } if(msg&&ok%50===0) msg.textContent=`กู้คืน ${ok}/${chg.length+add.length}`; }
+    for(const r of add){ try{ const {data:row,error}=await APP.sb.from('ast_assets').insert({id:r.id,data:r.data}).select('id,code,data,version,updated_at').single(); if(error) throw error; ASSETS.set(row.id,row); ok++; }catch(e){ err.push((r.data.code||r.id)+': '+e.message); } }
+    for(const k of kchg){ try{ await saveKV(k.kind,k.id,k.data); ok++; }catch(e){ err.push(k.kind+'/'+k.id+': '+e.message); } }
+  }finally{ APP.busy=false; }
+  const sum=`กู้คืนแล้ว ${ok} รายการ`+(err.length?` · ไม่สำเร็จ ${err.length}: ${err.slice(0,10).join(' ; ')}`:''); if($('#impMsg')) $('#impMsg').textContent=sum; alert(sum); render(); }
 async function importQr(file){ if(!file) return; const lines=(await readText(file)).split(/\r?\n/).map(l=>l.split(',')).filter(x=>x[0]&&x[1]); let ok=0,miss=[];
   for(const [code,val,sys] of lines){ const r=list().find(x=>C.norm(x.data.code)===C.norm(code)); if(!r){ miss.push(code); continue; } const a=JSON.parse(JSON.stringify(r.data)); if((a.qrLinks||[]).some(q=>q.value===val.trim())) continue; (a.qrLinks=a.qrLinks||[]).push({value:val.trim(),system:(sys||'').trim()}); try{ await saveAsset(r.id,a); ok++; }catch(e){ miss.push(code); } }
   $('#impMsg').textContent=`ผูก QR ${ok} รายการ${miss.length?` · ไม่พบ ${miss.length}: ${miss.slice(0,10).join(', ')}`:''}`; }
