@@ -19,6 +19,12 @@ let REPCUSTOM=[];                  // ครุภัณฑ์ที่ระบ
 let REPFLAG=new Map();             // เลขครุภัณฑ์ -> {nofix:'ข้อความ'} ช่างเห็นว่าซ่อมไม่ได้/แทงชำรุด
 let PEOPLE=[];                     // [[ชื่อ,ตำแหน่ง]]
 
+/* ตารางที่ 1 การกำหนดอายุการใช้งานและอัตราค่าเสื่อมราคาสินทรัพย์ถาวร สถาบันพระบรมราชชนก
+   (บันทึก สธ 1101/2425 ลว. 31 ส.ค. 2564) — ประเภทที่แยก 2 แบบ ไม่มีค่าเริ่มต้น ให้เลือกตามชนิด */
+const PI_LIFE_REF='สถาบันพระบรมราชชนก ที่ สธ 1101/2425 ลว. 31 ส.ค. 2564';
+const PI_LIFE={'คอมพิวเตอร์':3,'สำนักงาน':3,'ไฟฟ้าและวิทยุ':5,'วิทยาศาสตร์และการแพทย์':5,'งานบ้านงานครัว':3,'ก่อสร้าง':null,'การเกษตร':null,'โฆษณาและเผยแพร่':5,'การศึกษา':3,'ยานพาหนะและขนส่ง':5,'ดนตรี':5,'โรงงาน':null,'กีฬา':5,'สนาม':2,'สำรวจ':8,'อื่น ๆ':5};
+const PI_LIFE_NOTE={'ไฟฟ้าและวิทยุ':'ทั่วไป 5 ปี · เครื่องกำเนิดไฟฟ้า 15 ปี','ก่อสร้าง':'เครื่องมือและอุปกรณ์ 2 ปี · เครื่องจักรกล 5 ปี','การเกษตร':'เครื่องมือและอุปกรณ์ 2 ปี · เครื่องจักรกล 5 ปี','โรงงาน':'เครื่องมือและอุปกรณ์ 2 ปี · เครื่องจักรกล 5 ปี'};
+function piLifeOk(a){ const v=PI_LIFE[a.cat]; if(v==null) return true; if(a.cat==='ไฟฟ้าและวิทยุ'&&num(a.life)===15) return true; return num(a.life)===v; }
 const DEF_SETTINGS={ allPhotosDrive:true,
   org:'วิทยาลัยพยาบาลบรมราชชนนี สุรินทร์', dept:'ส่วนพัสดุและทรัพย์สิน',
   govUnit:'งานบริหารและยุทธศาสตร์ หน่วยบริหารทั่วไป ส่วนพัสดุและทรัพย์สิน', phone:'๔๑๐๖', docPrefix:'สธ ๑๑๐๓.๒๕.๐๑.๐๑/',
@@ -26,7 +32,7 @@ const DEF_SETTINGS={ allPhotosDrive:true,
   floors:{'อาคาร 1':3,'อาคาร 2':5,'อาคาร 3':3,'อาคาร 4':10},
   sections:[], funds:['เงินงบประมาณ','เงินนอกงบประมาณ','เงินบำรุงการศึกษา','เงินรายได้สถานศึกษา','เงินรายได้สถาบันพระบรมราชชนก','เงินทุนฯ','เงินบริจาค / เงินช่วยเหลือ','อื่น ๆ'],
   methods:['ตกลงราคา','สอบราคา','ประกวดราคา','วิธีพิเศษ','รับบริจาค','เฉพาะเจาะจง','คัดเลือก','ประกาศเชิญชวนทั่วไป (e-bidding)','e-market','รับโอน','อื่น ๆ'],
-  cats:CATS.map(n=>({name:n,life:null})), thresholds:C.DEF_THRESH,
+  cats:CATS.map(n=>({name:n,life:PI_LIFE[n]??null})), thresholds:C.DEF_THRESH,
   driveUrl:'', headOfficer:{name:'',pos:'หัวหน้าเจ้าหน้าที่'}, deputy:{name:'',pos:'รองผู้อำนวยการด้านบริหารและยุทธศาสตร์'},
   director:{name:'',pos:'ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์',pos2:'ปฏิบัติราชการแทนอธิการบดีสถาบันพระบรมราชชนก'},
   delegation:'คำสั่งสถาบันพระบรมราชชนก ที่ ๖๒๔/๒๕๖๖ ลงวันที่ ๗ มีนาคม พ.ศ. ๒๕๖๖ เรื่อง มอบอำนาจการดำเนินการในเรื่องต่าง ๆ ให้ผู้อำนวยการวิทยาลัย ปฏิบัติราชการแทนอธิการบดีสถาบันพระบรมราชชนก ข้อ ๒ (๒.๑๙) การบริหารพัสดุ ตามกฎหมายว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ',
@@ -131,6 +137,38 @@ async function loadFixHistory(){
   }catch(e){}
 }
 function fixReqOf(a){ return FIXREQ.get(C.norm(a.code))||[]; }
+/* ======================= ตรวจทาน (เจ้าหน้าที่ลง → ผู้ดูแลสูงสุดตรวจ) =======================
+   data.review = {st:'pending'|'returned'|'ok', sub, subAt, by, at, note, changes:[{f,t,from,to}]}
+   ไม่มี review = ตรวจแล้ว (รายการเดิมทั้งหมด) · บังคับซ้ำที่ฐานข้อมูล (SQL 22) */
+const REVIEW_KEYS=[['code','เลข'],['name','ชื่อ'],['cat','ประเภท'],['qty','จำนวน'],['price','ราคา'],['acq','วันที่ได้มา'],['life','อายุการใช้งาน'],['poNo','เลขที่ใบสั่ง/สัญญา'],['vendor','ผู้ขาย'],['funds','ประเภทเงิน'],['methods','วิธีการได้มา']];
+function rvNorm(v){ if(Array.isArray(v)) return [...v].map(x=>String(x).trim()).filter(Boolean).sort().join('|'); if(v==null) return ''; const t=String(v).trim(); return /^-?\d+(\.\d+)?$/.test(t)?String(Number(t)):t; }
+function rvVal(o,k){ let v=o?o[k]:''; if(k==='funds'&&!(Array.isArray(v)&&v.length)) v=o&&o.fund?[o.fund]:[]; if(k==='methods'&&!(Array.isArray(v)&&v.length)) v=o&&o.method?[o.method]:[]; if(k==='qty'&&(v===''||v==null)) v=1; if(k==='price'&&(v===''||v==null)) v=0; return rvNorm(v); }
+function rvShow(v){ return Array.isArray(v)?v.join(', '):(v==null?'':String(v)); }
+function rvSt(a){ return (a&&a.review&&a.review.st)||'ok'; }
+function rvTag(a){ const st=rvSt(a); return st==='pending'?'<span class="tag warn">รอตรวจ</span>':st==='returned'?'<span class="tag bad">ส่งกลับให้แก้</span>':''; }
+function applyReview(id,old,n){
+  const now=new Date().toISOString();
+  if(APP.role==='admin'){ if(!id) n.review={st:'ok',sub:APP.me,subAt:now,by:APP.me,at:now,self:true}; return; }
+  const prev=old&&old.review||null;
+  if(!id){ n.review={st:'pending',sub:APP.me,subAt:now,changes:[]}; addHist(n,'review','ส่งตรวจ (ลงทะเบียนใหม่)'); return; }
+  const ch=REVIEW_KEYS.filter(([k])=>rvVal(old,k)!==rvVal(n,k)).map(([k,t])=>({f:k,t,from:rvShow(old[k]),to:rvShow(n[k])}));
+  const st=rvSt(old);
+  if(st==='ok'&&!ch.length) return;
+  const base=st==='ok'?[]:((prev&&prev.changes)||[]);
+  const merged=base.slice(); ch.forEach(c=>{ const i=merged.findIndex(x=>x.f===c.f); if(i>=0) merged[i]=Object.assign({},merged[i],{to:c.to}); else merged.push(c); });
+  n.review={st:'pending',sub:APP.me,subAt:now,changes:merged.filter(c=>rvNorm(c.from)!==rvNorm(c.to)||(prev&&prev.st!=='ok'&&!prev.changes))};
+  if(st!=='pending') addHist(n,'review',st==='returned'?'แก้ไขแล้ว ส่งตรวจอีกครั้ง':'แก้ช่องสำคัญ ส่งตรวจ: '+ch.map(c=>c.t).join(', '));
+}
+function reviewBox(a,id){
+  const r=a.review; if(!id||!r||r.st==='ok') return '';
+  const who=E((r.sub||'').split('@')[0]), when=r.subAt?E(dTH(r.subAt.slice(0,10))):'';
+  const chg=(r.changes||[]).length?`<table class="t" style="margin:6px 0;max-width:760px"><thead><tr><th>ช่อง</th><th>ค่าเดิม (ที่ตรวจแล้ว)</th><th>ค่าใหม่</th></tr></thead><tbody>${r.changes.map(c=>`<tr><td>${E(c.t)}</td><td>${E(c.from)||'<span class="muted">—</span>'}</td><td><b>${E(c.to)||'—'}</b></td></tr>`).join('')}</tbody></table>`:'<div class="small">ลงทะเบียนใหม่ — ตรวจทุกช่อง</div>';
+  const chk=`<div class="small muted">ตรวจ: เลขไม่ซ้ำและถูกรูปแบบ · ชื่อ/ประเภทถูกต้อง · ราคาและวันที่ตรงใบสั่ง/ใบส่งของ · อายุตามตารางสถาบัน · ผู้ขาย ประเภทเงิน วิธีการได้มา · รูปและสำเนาเอกสาร</div>`;
+  return `<div class="card" style="border:2px solid ${r.st==='returned'?'#e6b4b6':'#f0c36d'};background:${r.st==='returned'?'#fdf2f2':'#fffaf0'};margin-bottom:10px">
+    <b>${r.st==='returned'?'ส่งกลับให้แก้':'รอตรวจ'}</b> <span class="small muted">ส่งโดย ${who} ${when}</span>
+    ${r.st==='returned'&&r.note?`<div style="margin-top:4px">เหตุผล: <b>${E(r.note)}</b> <span class="small muted">(${E((r.by||'').split('@')[0])})</span></div><div class="small">แก้ไขแล้วกด "บันทึก" ระบบส่งตรวจอีกครั้ง</div>`:''}
+    ${chg}${APP.role==='admin'&&r.st==='pending'?chk+`<div class="row" style="margin-top:6px"><button class="b p" id="rvOk">✓ ตรวจแล้ว ถูกต้อง</button><button class="b d" id="rvBack">ส่งกลับให้แก้…</button><span class="small muted">ถ้าแก้ข้อมูลในหน้านี้ ให้กด "บันทึก" ก่อนกดตรวจ</span></div>`:''}</div>`;
+}
 /* คำเตือนจากการซ่อม: ช่างเห็นว่าซ่อมไม่ได้ / ซ่อมบ่อย / ค่าซ่อมสูง — เตือนเท่านั้น ไม่เปลี่ยนสถานะเอง */
 function repairWarns(a){
   if(!a||!a.code||C.OUT_STATUS[a.status]||['broken','deteriorated','unneeded','disposing'].includes(a.status)) return [];
@@ -196,6 +234,7 @@ function statusTag(a){ const s=a.status||'use'; const cls={use:'ok',broken:'warn
 function flags(a){ const t=[]; if(!a.code) t.push('<span class="tag warn">รอกำหนดเลข</span>'); if(a.legacyDup) t.push('<span class="tag bad">เลขซ้ำ</span>');
   t.push(C.isFinanceAsset(a,S().thresholds)?'<span class="tag info">สินทรัพย์</span>':'<span class="tag">ต่ำกว่าเกณฑ์</span>');
   if(C.isFinanceAsset(a,S().thresholds)&&C.financeGroup(a)==='post2563'&&C.unitPrice(a)>=10000&&!(a.gfmis||[]).length) t.push('<span class="tag warn">รอบันทึก GFMIS</span>');
+  { const rt=rvTag(a); if(rt) t.unshift(rt); }
   repairWarns(a).forEach(x=>t.push(`<span class="tag bad" title="${E(x.d)}">⚠ ${E(x.t)}</span>`));
   return t.join(''); }
 
@@ -220,6 +259,7 @@ VIEWS.home=el=>{
     <div>รอบันทึก GFMIS<b>${intc(all.filter(r=>/รอบันทึก GFMIS/.test(flags(r.data))).length)}</b></div>
     <div>ชำรุด/รอจำหน่าย<b>${intc(cnt(a=>['broken','deteriorated','disposing'].includes(a.status)))}</b></div>
     <div>ยังไม่มีรูป<b>${intc(cnt(a=>!(a.photos&&a.photos[1])))}</b></div>
+    <div class="click" id="kReview" title="เจ้าหน้าที่ลงทะเบียน/แก้ช่องสำคัญ รอผู้ดูแลสูงสุดตรวจ">รอตรวจ<b>${intc(cnt(a=>rvSt(a)==='pending'))}</b><span class="small muted">${cnt(a=>rvSt(a)==='returned')?'ส่งกลับให้แก้ '+intc(cnt(a=>rvSt(a)==='returned'))+' · ':''}กดเพื่อดูรายการ</span></div>
     <div class="click" id="kRepWarn" title="ช่างเห็นว่าซ่อมไม่ได้ / ซ่อมบ่อย / ค่าซ่อมสูง">ควรพิจารณาแจ้งชำรุด<b>${intc(cnt(a=>repairWarns(a).length>0))}</b><span class="small muted">กดเพื่อดูรายการ</span></div>
   </div>
   <div class="card" style="margin-top:12px"><h3 style="margin-top:0">แยกตามประเภท (ในทะเบียน ณ ปีงบ ${fy})</h3>
@@ -229,6 +269,7 @@ VIEWS.home=el=>{
   ${ASSETS.size?'':`<div class="card"><b>ยังไม่มีข้อมูลครุภัณฑ์</b><p>ผู้ดูแลสูงสุด: ไปที่ "ตั้งค่า" → "นำเข้าทะเบียนครุภัณฑ์" เลือกไฟล์ import_assets.json</p></div>`}
   <p class="small muted">ข้อมูลซ่อมจากระบบทะเบียนคุมการแจ้งซ่อม: ${REPAIRS.size?intc(REPAIRS.size)+' หมายเลขครุภัณฑ์':'อ่านไม่ได้/ยังไม่มี (ต้องมีสิทธิ์ระบบนั้นด้วย)'} · จากระบบแจ้งซ่อมออนไลน์: ${FIXREQ.size?intc(FIXREQ.size)+' หมายเลขครุภัณฑ์':'ยังไม่มี/ยังไม่ได้รัน SQL 19'} · รายชื่อบุคลากร ${PEOPLE.length} คน</p>`;
   $$('tr[data-c]',el).forEach(tr=>tr.onclick=()=>{ LS.cat=tr.dataset.c; APP.tab='list'; buildNav(); render(); });
+  $('#kReview',el).onclick=()=>{ Object.assign(LS,{q:'',cat:'',status:'all',fin:'',fy:'',flag:cnt(a=>rvSt(a)==='pending')||APP.role==='admin'?'review':'returned',page:0}); APP.tab='list'; buildNav(); render(); };
   $('#kRepWarn',el).onclick=()=>{ Object.assign(LS,{q:'',cat:'',status:'active',fin:'',fy:'',flag:'repwarn',page:0}); APP.tab='list'; buildNav(); render(); };
 };
 
@@ -243,12 +284,15 @@ function filtered(){
     if(LS.fin==='fin'&&!C.isFinanceAsset(a,th)) return false;
     if(LS.fin==='low'&&C.isFinanceAsset(a,th)) return false;
     if(LS.fy&&String(fyOf(a.acq))!==LS.fy) return false;
+    if(LS.flag==='review'&&rvSt(a)!=='pending') return false;
+    if(LS.flag==='returned'&&rvSt(a)!=='returned') return false;
     if(LS.flag==='nocode'&&a.code) return false;
     if(LS.flag==='dup'&&!a.legacyDup) return false;
     if(LS.flag==='nophoto'&&a.photos&&a.photos[1]) return false;
     if(LS.flag==='nolabel'&&(a.labelPrinted||(a.qrLinks||[]).length)) return false;
     if(LS.flag==='gfmis'&&!/รอบันทึก GFMIS/.test(flags(a))) return false;
     if(LS.flag==='lifeflag'&&!(a.lifeFlag||!a.life)) return false;
+    if(LS.flag==='lifepi'&&!(String(a.acq||'')>='2021-08-31'&&a.life!==''&&a.life!=null&&!piLifeOk(a))) return false;
     if(LS.flag==='repair'&&!repairsOf(a).length&&!fixReqOf(a).length) return false;
     if(LS.flag==='repwarn'&&!repairWarns(a).length) return false;
     if(LS.flag==='nogfmis'&&!(C.isFinanceAsset(a,th)&&!(a.gfmis||[]).length)) return false;
@@ -264,7 +308,7 @@ VIEWS.list=el=>{
     <select id="lst"><option value="active">ในทะเบียน (ยังไม่จำหน่าย)</option><option value="all">ทั้งหมด (รวมจำหน่ายแล้ว)</option>${Object.entries(STATUS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
     <select id="lfin"><option value="">ถึงเกณฑ์ + ต่ำกว่าเกณฑ์</option><option value="fin">ถึงเกณฑ์ส่งการเงิน</option><option value="low">ต่ำกว่าเกณฑ์</option></select>
     <select id="lfy"><option value="">ทุกปีงบที่ได้มา</option>${fys.map(f=>`<option ${LS.fy==String(f)?'selected':''}>${f}</option>`).join('')}</select>
-    <select id="lflag"><option value="">—</option><option value="nocode">รอกำหนดเลข</option><option value="dup">เลขซ้ำ</option><option value="nophoto">ยังไม่มีรูป</option><option value="nolabel">ยังไม่พิมพ์ป้าย</option><option value="gfmis">รอบันทึก GFMIS</option><option value="lifeflag">อายุใช้งานผิดปกติ/ไม่มี</option><option value="repair">มีประวัติซ่อม/แจ้งซ่อม</option><option value="repwarn">⚠ ควรพิจารณาแจ้งชำรุด (จากการซ่อม)</option><option value="nogfmis">ถึงเกณฑ์แต่ยังไม่มีเลข GFMIS</option></select>
+    <select id="lflag"><option value="">—</option><option value="review">รอตรวจ</option><option value="returned">ส่งกลับให้แก้</option><option value="nocode">รอกำหนดเลข</option><option value="dup">เลขซ้ำ</option><option value="nophoto">ยังไม่มีรูป</option><option value="nolabel">ยังไม่พิมพ์ป้าย</option><option value="gfmis">รอบันทึก GFMIS</option><option value="lifeflag">อายุใช้งานผิดปกติ/ไม่มี</option><option value="lifepi">อายุไม่ตรงตารางสถาบัน (ได้มาตั้งแต่ 31 ส.ค. 2564)</option><option value="repair">มีประวัติซ่อม/แจ้งซ่อม</option><option value="repwarn">⚠ ควรพิจารณาแจ้งชำรุด (จากการซ่อม)</option><option value="nogfmis">ถึงเกณฑ์แต่ยังไม่มีเลข GFMIS</option></select>
     <button class="b p" id="lnew">+ ลงทะเบียนครุภัณฑ์ใหม่</button></div>
     <div class="row small" style="margin-top:6px" id="lsum"></div></div><div id="lres"></div>`;
   $('#lst').value=LS.status; $('#lfin').value=LS.fin; $('#lflag').value=LS.flag;
@@ -308,7 +352,7 @@ function openAsset(id){
   const st=S(), fy=curFY(), canCode=APP.canNum;
   const sched=C.depSchedule(a), rep=repairsOf(a);
   const docs=Object.entries(KV.procdoc||{}).filter(([k,d])=>!d.deleted&&(d.assetIds||[]).includes(id));
-  const body=`${peopleList()}
+  const body=`${reviewBox(a,id)}${peopleList()}
   <div class="sec">เลขและรายละเอียด</div>
   <div class="grid">
     <label class="f w2">หมายเลขครุภัณฑ์ ${canCode?'':'<span class="small">(กำหนดได้เฉพาะผู้มีสิทธิ์กำหนดเลข)</span>'}<span class="row"><input id="fCode" value="${E(a.code)}" style="flex:1" ${canCode?'':'readonly'}>${canCode?'<button class="b sm" id="fNext">เสนอเลขถัดไป</button>':''}</span><span class="small muted" id="fCodeHint"></span></label>
@@ -325,7 +369,7 @@ function openAsset(id){
   <div class="grid">
     <label class="f">วันที่ได้มา (วันตรวจรับ) *<input id="fAcq" type="date" value="${E(a.acq)}"></label>
     <label class="f">ราคาต่อหน่วย/ชุด (บาท) *<input id="fPrice" value="${E(a.price)}" inputmode="decimal"></label>
-    <label class="f">อายุการใช้งาน (ปี)<input id="fLife" type="number" min="0" step="1" value="${E(a.life)}">${a.lifeFlag?`<span class="small err">ทะเบียนเดิมระบุ ${E(a.lifeFlag)} ปี — ตรวจแก้</span>`:''}</label>
+    <label class="f">อายุการใช้งาน (ปี)<input id="fLife" type="number" min="0" step="1" value="${E(a.life)}"><span class="small muted" id="fLifeHint">${a.cat&&PI_LIFE[a.cat]!==undefined?'ตารางสถาบัน: '+E(PI_LIFE_NOTE[a.cat]||(PI_LIFE[a.cat]+' ปี')):''}</span>${a.lifeFlag?`<span class="small err">ทะเบียนเดิมระบุ ${E(a.lifeFlag)} ปี — ตรวจแก้</span>`:''}</label>
     <label class="f">เลขที่ใบสั่ง/สัญญา<input id="fPo" value="${E(a.poNo)}"></label>
     <label class="f">เลขที่เอกสาร (ใบส่งของ/หลักฐาน)<input id="fDoc" value="${E(a.docNo)}"></label>
     <label class="f">หลักฐานการจ่าย<input id="fPay" value="${E(a.payDoc)}"></label>
@@ -376,7 +420,7 @@ function openAsset(id){
   gfDraw(); qrDraw();
   $('#gfAdd',el).onclick=()=>{ (a.gfmis=a.gfmis||[]).push({no:'',docNo:'',date:'',part:''}); gfDraw(); };
   $('#qrAdd',el).onclick=()=>{ (a.qrLinks=a.qrLinks||[]).push({value:'',system:''}); qrDraw(); };
-  $('#fCat',el).onchange=e=>{ if(!$('#fLife',el).value) $('#fLife',el).value=lifeDefault(e.target.value); };
+  $('#fCat',el).onchange=e=>{ const c=e.target.value; if(!$('#fLife',el).value) $('#fLife',el).value=lifeDefault(c); const h=$('#fLifeHint',el); if(h) h.textContent=PI_LIFE[c]!==undefined?'ตารางสถาบัน: '+(PI_LIFE_NOTE[c]||(PI_LIFE[c]+' ปี')):''; };
   if($('#fNext',el)) $('#fNext',el).onclick=()=>suggestCode(el,a);
   $('#fCode',el).oninput=()=>codeHint(el,id);
   codeHint(el,id);
@@ -412,6 +456,7 @@ function openAsset(id){
     if(!n.name) return alert('กรอกชื่อครุภัณฑ์'); if(!n.cat) return alert('เลือกประเภท'); if(!n.acq) return alert('กรอกวันที่ได้มา');
     if(n.code){ const dup=list().find(r=>r.id!==id&&C.norm(r.data.code)===C.norm(n.code)); if(dup&&!(n.legacyDup&&a.code===n.code)) return alert('เลขครุภัณฑ์นี้มีอยู่แล้ว: '+dup.data.name); if(n.legacyDup&&a.code!==n.code) delete n.legacyDup; }
     if(n.lifeFlag&&n.life!==a.life) delete n.lifeFlag;
+    applyReview(id,a,n);
     const old=a; const ch=[];
     [['code','เลข'],['building','อาคาร'],['floor','ชั้น'],['room','ห้อง'],['owner','ผู้รับผิดชอบ'],['section','ส่วน/งาน'],['status','สถานะ'],['price','ราคา'],['acq','วันที่ได้มา'],['life','อายุ']].forEach(([k,t])=>{ if(id&&String(old[k]??'')!==String(n[k]??'')) ch.push(`${t}: ${old[k]??''} → ${n[k]??''}`); });
     if(!id) addHist(n,'create','ลงทะเบียนใหม่'); else if(ch.length) addHist(n,'edit',ch.join(' · '));
@@ -424,6 +469,8 @@ function openAsset(id){
   };
   if($('#fPrint',el)) $('#fPrint',el).onclick=()=>printMenu([id]);
   $$('.fLabel',el).forEach(b=>b.onclick=()=>PRINT.labels([id],b.dataset.sz));
+  if($('#rvOk',el)) $('#rvOk',el).onclick=async()=>{ const cur=JSON.parse(JSON.stringify(A(id))); cur.review=Object.assign({},cur.review,{st:'ok',by:APP.me,at:new Date().toISOString(),note:''}); addHist(cur,'review','ตรวจแล้ว ถูกต้อง'); try{ await saveAsset(id,cur); toast('ตรวจแล้ว'); el.remove(); render(); }catch(e){ alert(e.message); } };
+  if($('#rvBack',el)) $('#rvBack',el).onclick=async()=>{ const why=prompt('เหตุผลที่ส่งกลับให้แก้ (เจ้าหน้าที่จะเห็นข้อความนี้)'); if(!why) return; const cur=JSON.parse(JSON.stringify(A(id))); cur.review=Object.assign({},cur.review,{st:'returned',by:APP.me,at:new Date().toISOString(),note:why.trim()}); addHist(cur,'review','ส่งกลับให้แก้: '+why.trim()); try{ await saveAsset(id,cur); toast('ส่งกลับแล้ว'); el.remove(); render(); }catch(e){ alert(e.message); } };
   if($('#fDisp',el)) $('#fDisp',el).onclick=()=>{ el.remove(); newDisposal([id]); };
   if($('#fVoid',el)) $('#fVoid',el).onclick=async()=>{ const why=prompt('เหตุผลที่ยกเลิก (เช่น ลงซ้ำ/ลงผิด) — รายการจะถูกซ่อน ไม่ถูกลบจริง'); if(!why) return; const cur=JSON.parse(JSON.stringify(a)); cur.voided=true; addHist(cur,'void','ยกเลิกรายการ: '+why); try{ await saveAsset(id,cur); el.remove(); render(); }catch(e){ alert(e.message); } };
 }
@@ -772,7 +819,7 @@ function stopScan(){ if(SCAN){ clearInterval(SCAN.timer); SCAN.stream.getTracks(
 /* ---------- หนังสืออ้างอิง ---------- */
 // หนังสืออ้างอิง: date = วันที่หนังสือ (ค.ศ. ISO) ใช้เรียงจากปัจจุบันไปอดีต · file = ชื่อไฟล์มาตรฐาน (ใช้จับคู่ตอนแนบหลายไฟล์พร้อมกัน)
 const REF_SEED=[
- {k:'pbri',date:'',title:'ตารางอายุการใช้งานและอัตราค่าเสื่อมราคา ของสถาบันพระบรมราชชนก',use:'อายุการใช้งานของวิทยาลัย (รอไฟล์)'},
+ {k:'pbri',date:'2021-08-31',title:'บันทึกข้อความ สถาบันพระบรมราชชนก ที่ สธ 1101/2425 ลงวันที่ 31 สิงหาคม 2564 เรื่อง หลักเกณฑ์การคำนวณค่าเสื่อมราคาสินทรัพย์ถาวรสถาบันพระบรมราชชนก (ตารางที่ 1 อายุการใช้งาน ตารางที่ 2 ตัวอย่างการจัดประเภท)',use:'อายุการใช้งานรายประเภทของวิทยาลัย (ตั้งค่า > ประเภทครุภัณฑ์และอายุการใช้งาน)',file:'2564-08-31 สธ 1101-2425 หลักเกณฑ์การคำนวณค่าเสื่อมราคา สถาบันพระบรมราชชนก.pdf'},
  {k:'prd',date:'2019-06-01',title:'คู่มือการบันทึกทะเบียนคุมทรัพย์สินและการคำนวณค่าเสื่อมราคาสินทรัพย์ถาวร (กองคลัง กรมประชาสัมพันธ์ มิถุนายน 2562)',use:'ตัวอย่างวิธีปฏิบัติและตัวอย่างคำนวณ — เอกสารของหน่วยงานอื่น ใช้เป็นแนวทาง',file:'2562-06 คู่มือทะเบียนคุมทรัพย์สินและค่าเสื่อมราคา กรมประชาสัมพันธ์.pdf'},
  {k:'v43',date:'2019-01-29',title:'หนังสือกรมบัญชีกลาง ด่วนที่สุด ที่ กค 0410.3/ว 43 ลงวันที่ 29 มกราคม 2562 เรื่อง คู่มือการบัญชีภาครัฐ เรื่อง ที่ดิน อาคาร และอุปกรณ์',use:'เกณฑ์ 10,000 บาท ตั้งแต่ปีงบ 2563 · ต่ำกว่าเกณฑ์ไม่คิดค่าเสื่อม',file:'2562-01-29 กค 0410.3 ว 43 คู่มือการบัญชีภาครัฐ ที่ดิน อาคาร และอุปกรณ์.pdf'},
  {k:'law',date:'2017-08-23',title:'พระราชบัญญัติการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 และระเบียบกระทรวงการคลังว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 (หมวด 9 ข้อ 202–219)',use:'ทะเบียน ตรวจสอบประจำปี จำหน่าย'},
@@ -827,7 +874,7 @@ VIEWS.settings=el=>{
     <label class="f w2"><span><input type="checkbox" id="sPubQr" ${st.publicQr!==false?'checked':''}> สแกน QR แล้วคนทั่วไปเห็นข้อมูลครุภัณฑ์ได้โดยไม่ต้องเข้าสู่ระบบ (ไม่แสดงชื่อผู้รับผิดชอบรายบุคคล)</span></label>
     <label class="f w2"><span><input type="checkbox" id="sPubV" ${st.publicVendor!==false?'checked':''}> แสดงชื่อ ที่อยู่ โทรศัพท์ผู้ขาย ในหน้าสแกน QR</span></label>
   </div>
-  <div class="sec">ประเภทครุภัณฑ์และอายุการใช้งานเริ่มต้น (ปี) — ตารางของสถาบันพระบรมราชชนก (รอยืนยัน)</div>
+  <div class="sec">ประเภทครุภัณฑ์และอายุการใช้งานเริ่มต้น (ปี) — ตามตารางของ${E(PI_LIFE_REF)} ${admin?'<button class="b sm" id="sPiLife">ใส่จำนวนปีตามตารางสถาบัน</button>':''}</div><p class="small muted" style="margin:0 0 6px">ประเภทที่ตารางแยก 2 แบบ (ก่อสร้าง การเกษตร โรงงาน: เครื่องมือ 2 ปี / เครื่องจักรกล 5 ปี) เว้นว่าง ให้เลือกตามชนิดตอนลงทะเบียน · ไฟฟ้าและวิทยุ 5 ปี (เครื่องกำเนิดไฟฟ้า 15 ปี)</p>
   <div class="grid">${st.cats.map((c,i)=>`<label class="f">${E(c.name)}<input data-cat="${i}" type="number" value="${E(c.life??'')}"></label>`).join('')}</div>
   <div class="sec">เกณฑ์ขึ้นบัญชีสินทรัพย์ (ส่งการเงิน) ตามปีงบที่ได้มา</div>
   <table class="t" style="max-width:780px"><thead><tr><th>ปีงบ ตั้งแต่</th><th>ถึง</th><th>ตั้งแต่ (บาท) — ว่าง = ไม่คิดค่าเสื่อม</th><th>อ้างอิง</th></tr></thead><tbody>${st.thresholds.map((t,i)=>`<tr><td>${t.from||'-'}</td><td>${t.to>=9999?'ปัจจุบัน':t.to}</td><td><input data-th="${i}" value="${t.min??''}"></td><td class="small">${E(t.note)}</td></tr>`).join('')}</tbody></table>
@@ -844,6 +891,7 @@ VIEWS.settings=el=>{
     <div class="small" id="impMsg" style="margin-top:6px"></div></div>`:`<div class="card"><button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div>`}`;
   loadMembers();
   if(!admin) $$('#main .card:first-child input, #main .card:first-child textarea').forEach(i=>i.disabled=true);
+  if($('#sPiLife')) $('#sPiLife').onclick=()=>{ st.cats.forEach((c,i)=>{ const v=PI_LIFE[c.name]; const inp=$(`[data-cat="${i}"]`); if(inp&&v!==undefined) inp.value=v==null?'':v; }); toast('ใส่จำนวนปีแล้ว กด "บันทึกตั้งค่า" เพื่อบันทึก'); };
   if($('#sSave')) $('#sSave').onclick=async()=>{ const sp=s=>s.split(',').map(x=>x.trim()).filter(Boolean);
     const d=Object.assign({},KV.settings.main||{},{org:$('#sOrg').value.trim(),govUnit:$('#sGov').value.trim(),phone:$('#sPhone').value.trim(),docPrefix:$('#sDocP').value.trim(),
       headOfficer:{name:$('#sHO').value.trim(),pos:$('#sHOp').value.trim()},deputy:{name:$('#sDP').value.trim(),pos:$('#sDPp').value.trim()},director:{name:$('#sDR').value.trim(),pos:$('#sDRp').value.trim(),pos2:$('#sDRp2').value.trim()},

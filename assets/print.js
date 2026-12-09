@@ -39,6 +39,9 @@ function methBoxes(a){ const L=['ตกลงราคา','สอบราค�
   return L.map(l=>`<span class="box">${sel.has(l)?'✓':''}</span>${l}`).join('')+`<span class="box">${other.length?'✓':''}</span>อื่น ๆ ${other.length?'('+E([...new Set(other)].join(', '))+')':''}`; }
 
 /* ---------- ทะเบียนคุมทรัพย์สิน (1 แผ่นต่อ 1 รายการ) ---------- */
+function pendN(as){ return as.filter(a=>a&&a.review&&a.review.st&&a.review.st!=='ok').length; }
+function pendOk(as){ const n=pendN(as); return !n||confirm('มี '+n+' รายการยังรอตรวจ/ส่งกลับให้แก้ พิมพ์ต่อหรือไม่?\n(ทะเบียนที่พิมพ์จะมีคำว่า "รอตรวจ" กำกับ)'); }
+function pendMark(a){ return a&&a.review&&a.review.st&&a.review.st!=='ok'?'<div class="bar" style="border-color:#c2410c;color:#c2410c">รอตรวจ — ยังไม่ผ่านการตรวจของผู้ดูแลสูงสุด</div>':''; }
 function controlFront(a,depFy){
   const st=S(), fin=C.isFinanceAsset(a,st.thresholds), cost=C.totalCost(a);
   const sch=C.depSchedule(a).filter(x=>x.fy<=depFy);
@@ -47,7 +50,7 @@ function controlFront(a,depFy){
   if(a.dispose&&a.dispose.date) rows.push(`<tr><td class="c">${E(D(a.dispose.date))}</td><td>${E(a.dispose.no||'')}</td><td>จำหน่าย (${E(a.dispose.method||'')})</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);
   while(rows.length<14) rows.push('<tr>'+'<td>&nbsp;</td>'.repeat(12)+'</tr>');
   const g=(a.gfmis||[]).map(x=>x.no+(x.part?' ('+x.part+')':'')).join(', ');
-  return `<div class="page"><h1>ทะเบียนคุมทรัพย์สิน</h1>
+  return `<div class="page"><h1>ทะเบียนคุมทรัพย์สิน</h1>${pendMark(a)}
   <table class="nob" style="margin-top:4px"><tr><td style="width:55%"></td><td>ส่วนราชการ <span class="dot">${E(st.org)}</span></td></tr><tr><td></td><td>หน่วยงาน <span class="dot">${E(st.dept)}</span></td></tr></table>
   ${fin?'':'<div class="bar">ครุภัณฑ์มูลค่าต่ำกว่าเกณฑ์ — ค่าเสื่อมราคาในทะเบียนนี้คำนวณเพื่อการบริหารพัสดุ ไม่บันทึกบัญชี</div>'}
   <table class="nob"><tr><td>ประเภท <span class="dot">ครุภัณฑ์${E(a.cat)}</span> รหัส <span class="dot">${E(a.code||'-')}</span></td><td>ลักษณะ / คุณสมบัติ <span class="dot">${E(a.spec||a.name)}</span> รุ่น / แบบ <span class="dot">${E([a.brand,a.model].filter(Boolean).join(' ')||'-')}</span></td></tr>
@@ -81,7 +84,7 @@ function registerSheets(as){
       <tr><th style="width:6%">บาท</th><th style="width:3%">สต.</th></tr></thead><tbody>${rows}</tbody></table></div>`; }).join('');
 }
 function forms(ids,type,depFy){
-  depFy=depFy||curFY(); const as=ids.map(id=>A(id)).filter(Boolean);
+  depFy=depFy||curFY(); const as=ids.map(id=>A(id)).filter(Boolean); if(!pendOk(as)) return;
   let body='';
   if(type==='register') return win('ทะเบียนครุภัณฑ์',registerSheets(as),true);
   if(type==='repair') body=as.map(repairPage).join('<div class="pb"></div>');
@@ -99,7 +102,7 @@ function labelLine3(a){ return [a.brand?'ยี่ห้อ '+a.brand:'',a.model
 function labels(ids,size,start,w0){
   size=LABEL_SIZES[size]?size:(LABEL_SIZES[S().labelSize]?S().labelSize:'M'); const Z=LABEL_SIZES[size], per=Z.cols*Z.rows;
   start=Math.min(Math.max(1,parseInt(start)||1),per);
-  const as=ids.map(id=>({id,a:A(id)})).filter(x=>x.a);
+  const as=ids.map(id=>({id,a:A(id)})).filter(x=>x.a); if(!w0&&!pendOk(as.map(x=>x.a))) return;
   const base=location.origin+location.pathname.replace(/[^/]*$/,'');
   const cell=({id,a})=>{ const key=a.code&&!a.legacyDup?a.code:id; const q=qrcode(0,size==='S'?'L':'M'); q.addData(base+'q.html?c='+encodeURIComponent(key),'Byte'); q.make();
     return `<div class="lb"><div class="qr">${q.createSvgTag({cellSize:2,margin:0,scalable:true})}</div><div class="l1">${E(a.code||'(รอกำหนดเลข)')}</div><div class="l2">${E(a.name)}</div><div class="l3">${E(labelLine3(a))}</div></div>`; };
