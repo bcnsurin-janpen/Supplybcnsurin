@@ -16,7 +16,7 @@ const KVV={};                      // kind/id -> version
 let REPAIRS=new Map();             // เลขครุภัณฑ์ -> [{date,item,amount,note,src}]
 let PEOPLE=[];                     // [[ชื่อ,ตำแหน่ง]]
 
-const DEF_SETTINGS={
+const DEF_SETTINGS={ allPhotosDrive:true,
   org:'วิทยาลัยพยาบาลบรมราชชนนี สุรินทร์', dept:'ส่วนพัสดุและทรัพย์สิน',
   govUnit:'งานบริหารและยุทธศาสตร์ หน่วยบริหารทั่วไป ส่วนพัสดุและทรัพย์สิน', phone:'๔๑๐๖', docPrefix:'สธ ๑๑๐๓.๒๕.๐๑.๐๑/',
   buildings:['อาคาร 1','อาคาร 2','อาคาร 3','อาคาร 4','บ้านพักผู้อำนวยการ'],
@@ -276,7 +276,7 @@ function openAsset(id){
   a.funds=a.funds||(a.fund?[a.fund]:[]); a.methods=a.methods||(a.method?[a.method]:[]); a.photos=a.photos||{};
   const st=S(), fy=curFY(), canCode=APP.canNum;
   const sched=C.depSchedule(a), rep=repairsOf(a);
-  const docs=Object.entries(KV.procdoc||{}).filter(([k,d])=>(d.assetIds||[]).includes(id));
+  const docs=Object.entries(KV.procdoc||{}).filter(([k,d])=>!d.deleted&&(d.assetIds||[]).includes(id));
   const body=`${peopleList()}
   <div class="sec">เลขและรายละเอียด</div>
   <div class="grid">
@@ -317,15 +317,17 @@ function openAsset(id){
     <label class="f w4">หมายเหตุ<textarea id="fNote">${E(a.note)}</textarea></label>
   </div>
   <div class="sec">รูปครุภัณฑ์ (ห้ามติดใบหน้าบุคคล)</div>
-  <div class="photos">${[1,2,3].map(s=>`<div class="slot"><div class="photo" id="ph${s}">${a.photos[s]?'กำลังโหลด…':'ยังไม่มีรูป'}</div><span>${['','รูปที่ 1 ภาพรวม (ในระบบ)','รูปที่ 2 ป้ายเลขครุภัณฑ์ (ไดรฟ์)','รูปที่ 3 ป้ายรุ่น/S-N (ไดรฟ์)'][s]}</span><label class="b sm">ถ่าย/เลือกรูป<input type="file" accept="image/*" capture="environment" data-slot="${s}" class="phIn" style="display:none"></label></div>`).join('')}</div>
+  <div class="photos">${[1,2,3].map(s=>`<div class="slot"><div class="photo" id="ph${s}">${a.photos[s]?'กำลังโหลด…':'ยังไม่มีรูป'}</div><span>${['','รูปที่ 1 ภาพรวม','รูปที่ 2 ป้ายเลขครุภัณฑ์','รูปที่ 3 ป้ายรุ่น/S-N'][s]} (${(a.photos[s]?a.photos[s].storage!=='drive':(s===1&&!S().allPhotosDrive))?'ในระบบ':'ไดรฟ์'})</span><div><label class="b sm">ถ่าย/เลือกรูป<input type="file" accept="image/*" capture="environment" data-slot="${s}" class="phIn" style="display:none"></label>${a.photos[s]&&id?` <button class="b sm d" data-phdel="${s}">ลบ</button>`:''}</div></div>`).join('')}</div>
   ${id?'':'<p class="small muted">บันทึกครุภัณฑ์ก่อน แล้วจึงเพิ่มรูปได้</p>'}
   <div class="sec">New GFMIS Thai (เลขที่สินทรัพย์จาก สท.01)</div>
   <div id="gfBox"></div><button class="b sm" id="gfAdd">+ เพิ่มเลขสินทรัพย์</button> <span class="small muted">ครุภัณฑ์ชุด: ใส่ 1 เลขที่ตัวหลักก่อน ถ้าต้องแยก เพิ่มแถวและระบุชิ้นย่อย</span>
   <div class="sec">QR / ลิงก์ป้ายเดิมของระบบอื่น</div>
   <div id="qrBox"></div><button class="b sm" id="qrAdd">+ ผูก QR ป้ายเดิม</button>
-  ${id?`<div class="sec">เอกสารการจัดซื้อ (ไดรฟ์)</div>
-  <div>${docs.map(([k,d])=>`<div class="small">📄 <a href="#" data-doc="${E(k)}">${E(d.name)}</a> <span class="muted">${E(d.type||'')} ${E(d.poNo||'')}</span></div>`).join('')||'<span class="small muted">ยังไม่มี</span>'}</div>
-  <label class="b sm">+ แนบเอกสารจัดซื้อ (PDF/รูป)<input type="file" id="docIn" accept="application/pdf,image/*" style="display:none"></label>`:''}
+  <div class="sec">สำเนาเอกสารการจัดซื้อ (เก็บในไดรฟ์ dura@ · เปิดดูจากระบบได้)</div>
+  <div>${docs.map(([k,d])=>`<div class="small">📄 <a href="#" data-doc="${E(k)}">${E(d.name)}</a> <span class="muted">${E(d.type||'')} ${E(d.poNo||'')}</span> <button class="b sm d" data-docdel="${E(k)}">ลบ</button></div>`).join('')}<div id="pendDocs"></div>${docs.length?'':'<span class="small muted" id="noDocs">ยังไม่มี</span>'}</div>
+  <div class="row" style="margin-top:4px"><select id="docType">${DOC_TYPES.map(t=>`<option>${E(t)}</option>`).join('')}</select>
+  <label class="b sm">+ แนบสำเนาเอกสาร (PDF/JPG/PNG เลือกได้หลายไฟล์)<input type="file" id="docIn" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple style="display:none"></label>
+  <span class="small muted">${id?'ส่งเข้าไดรฟ์ทันที':'ไฟล์จะส่งเข้าไดรฟ์หลังกด "บันทึก"'} · ไม่เกิน 15 MB ต่อไฟล์</span></div>
   <div class="sec">ค่าเสื่อมราคา (ค่าเสื่อมรายตัว — ${C.isFinanceAsset(a,st.thresholds)?'<span class="tag info">ถึงเกณฑ์ส่งการเงิน</span>':'<span class="tag">ต่ำกว่าเกณฑ์: เพื่อการบริหารพัสดุ ไม่บันทึกบัญชี</span>'})</div>
   ${sched.length?`<table class="t" style="max-width:640px"><thead><tr><th>ปีงบ</th><th class="num">เดือน</th><th class="num">ค่าเสื่อมประจำปี</th><th class="num">ค่าเสื่อมสะสม</th><th class="num">มูลค่าสุทธิ</th></tr></thead><tbody>${sched.map(x=>`<tr${x.fy===fy?' style="font-weight:700"':''}><td>${x.fy}</td><td class="num">${x.months}</td><td class="num">${money(x.dep)}</td><td class="num">${money(x.acc)}</td><td class="num">${money(x.net)}</td></tr>`).join('')}</tbody></table>`:'<span class="small muted">ยังคำนวณไม่ได้ (ต้องมีวันที่ได้มา ราคา และอายุการใช้งาน)</span>'}
   <div class="sec">ประวัติการซ่อมบำรุง (รวม ${money(repairTotal(a))} บาท${C.totalCost(a)?` = ${(repairTotal(a)/C.totalCost(a)*100).toFixed(1)}% ของราคาทุน`:''})</div>
@@ -352,8 +354,22 @@ function openAsset(id){
   if(id){ [1,2,3].forEach(s=>{ if(a.photos[s]) showPhoto(a.photos[s],$('#ph'+s,el)); });
     $$('.phIn',el).forEach(inp=>inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; const s=+inp.dataset.slot; try{ toast('กำลังส่งรูป…',20000); const ph=await uploadPhoto(id,a,s,f); a.photos[s]=ph; showPhoto(ph,$('#ph'+s,el)); const cur=JSON.parse(JSON.stringify(ASSETS.get(id).data)); cur.photos=Object.assign({},cur.photos,{[s]:ph}); addHist(cur,'photo','เพิ่ม/เปลี่ยนรูปที่ '+s); await saveAsset(id,cur); toast('บันทึกรูปแล้ว'); }catch(e){ alert('ส่งรูปไม่สำเร็จ: '+(e.message||e)); } });
     $$('[data-doc]',el).forEach(x=>x.onclick=async e=>{ e.preventDefault(); openDriveFile(KV.procdoc[x.dataset.doc].fileId,KV.procdoc[x.dataset.doc].mime); });
-    if($('#docIn',el)) $('#docIn',el).onchange=async()=>{ const f=$('#docIn',el).files[0]; if(!f) return; try{ await attachProcDoc([id],f,a); el.remove(); openAsset(id); }catch(e){ alert('แนบเอกสารไม่สำเร็จ: '+(e.message||e)); } };
+    $$('[data-docdel]',el).forEach(b=>b.onclick=async()=>{ const k=b.dataset.docdel, d=KV.procdoc[k]; const others=(d.assetIds||[]).filter(x=>x!==id);
+      if(!confirm(others.length?`เอาเอกสาร "${d.name}" ออกจากครุภัณฑ์นี้?\n(เอกสารยังผูกกับครุภัณฑ์อื่นอีก ${others.length} รายการ ไฟล์ในไดรฟ์ไม่ถูกลบ)`:`ลบเอกสาร "${d.name}"?\nไฟล์ในไดรฟ์จะย้ายไปถังขยะ (กู้คืนได้ภายใน 30 วัน)`)) return;
+      try{ if(!others.length) await driveCall({action:'trash',id:d.fileId});
+        await saveKV('procdoc',k,Object.assign({},d,others.length?{assetIds:others}:{deleted:true,deletedAt:new Date().toISOString(),deletedBy:APP.me}));
+        const cur=JSON.parse(JSON.stringify(ASSETS.get(id).data)); addHist(cur,'doc','ลบเอกสารจัดซื้อ '+d.name); await saveAsset(id,cur); el.remove(); openAsset(id); toast('ลบเอกสารแล้ว'); }catch(e){ alert('ลบไม่สำเร็จ: '+(e.message||e)); } });
+    $$('[data-phdel]',el).forEach(b=>b.onclick=async()=>{ const s=+b.dataset.phdel, ph=ASSETS.get(id).data.photos[s]; if(!ph) return;
+      if(!confirm(`ลบรูปที่ ${s}?\n${ph.storage==='drive'?'ไฟล์ในไดรฟ์จะย้ายไปถังขยะ (กู้คืนได้ภายใน 30 วัน)':'ไฟล์ในระบบจะถูกลบ'}`)) return;
+      try{ if(ph.storage==='drive') await driveCall({action:'trash',id:ph.fileId}); else if(ph.bucket==='ast-photo'){ const {error}=await APP.sb.storage.from('ast-photo').remove([ph.path]); if(error) throw error; }
+        const cur=JSON.parse(JSON.stringify(ASSETS.get(id).data)); cur.photos=Object.assign({},cur.photos); delete cur.photos[s]; addHist(cur,'photo','ลบรูปที่ '+s); await saveAsset(id,cur); el.remove(); openAsset(id); toast('ลบรูปแล้ว'); }catch(e){ alert('ลบไม่สำเร็จ: '+(e.message||e)); } });
+    if($('#docIn',el)) $('#docIn',el).onchange=async()=>{ const fs=[...$('#docIn',el).files]; if(!fs.length) return; const type=$('#docType',el).value; const err=[];
+      for(const f of fs){ try{ await attachProcDoc([id],f,ASSETS.get(id).data,type); }catch(e){ err.push(f.name+': '+(e.message||e)); } }
+      if(err.length) alert('แนบไม่สำเร็จ:\n'+err.join('\n')); el.remove(); openAsset(id); };
   } else $$('.phIn',el).forEach(i=>i.disabled=true);
+  const pend=[];
+  if(!id){ const drawPend=()=>{ $('#pendDocs',el).innerHTML=pend.map((p,i)=>`<div class="small">📎 ${E(p.file.name)} <span class="muted">${E(p.type)} · รอส่งเมื่อบันทึก</span> <button class="b sm" data-pdx="${i}">เอาออก</button></div>`).join(''); if($('#noDocs',el)) $('#noDocs',el).style.display=pend.length?'none':''; $$('[data-pdx]',el).forEach(b=>b.onclick=()=>{ pend.splice(+b.dataset.pdx,1); drawPend(); }); };
+    $('#docIn',el).onchange=()=>{ const type=$('#docType',el).value; for(const f of $('#docIn',el).files){ if(f.size>15*1024*1024){ alert(f.name+' ใหญ่เกิน 15 MB'); continue; } pend.push({file:f,type}); } $('#docIn',el).value=''; drawPend(); }; }
   $('#fSave',el).onclick=async()=>{
     const g=i=>$('#'+i,el).value.trim();
     const n=Object.assign({},a,{code:g('fCode'),name:g('fName'),cat:g('fCat'),brand:g('fBrand'),model:g('fModel'),serial:g('fSerial'),spec:g('fSpec'),qty:num(g('fQty'))||1,unit:g('fUnit'),
@@ -368,7 +384,10 @@ function openAsset(id){
     [['code','เลข'],['building','อาคาร'],['floor','ชั้น'],['room','ห้อง'],['owner','ผู้รับผิดชอบ'],['section','ส่วน/งาน'],['status','สถานะ'],['price','ราคา'],['acq','วันที่ได้มา'],['life','อายุ']].forEach(([k,t])=>{ if(id&&String(old[k]??'')!==String(n[k]??'')) ch.push(`${t}: ${old[k]??''} → ${n[k]??''}`); });
     if(!id) addHist(n,'create','ลงทะเบียนใหม่'); else if(ch.length) addHist(n,'edit',ch.join(' · '));
     $('#fSave',el).disabled=true;
-    try{ const row=await saveAsset(id,n); if(n.code&&n.code!==old.code) await bumpCounter(n.code); toast('บันทึกแล้ว'); el.remove(); if(APP.tab==='list'||APP.tab==='number') render(); if(!id) openAsset(row.id); }
+    try{ const row=await saveAsset(id,n); if(n.code&&n.code!==old.code) await bumpCounter(n.code); toast('บันทึกแล้ว');
+      if(!id&&pend.length){ const err=[]; for(const p of pend){ try{ await attachProcDoc([row.id],p.file,n,p.type); }catch(e){ err.push(p.file.name+': '+(e.message||e)); } }
+        if(err.length) alert('บันทึกครุภัณฑ์แล้ว แต่ส่งเอกสารไม่สำเร็จ '+err.length+' ไฟล์ (แนบใหม่ได้ในหน้าครุภัณฑ์):\n'+err.join('\n')); }
+      el.remove(); if(APP.tab==='list'||APP.tab==='number') render(); if(!id) openAsset(row.id); }
     catch(e){ $('#fSave',el).disabled=false; alert('บันทึกไม่สำเร็จ: '+(e.message||e)); }
   };
   if($('#fPrint',el)) $('#fPrint',el).onclick=()=>printMenu([id]);
@@ -431,13 +450,16 @@ async function photoURL(ph){ if(!ph) return null; const k=ph.path||ph.fileId; if
 async function showPhoto(ph,box){ try{ const u=await photoURL(ph); box.outerHTML=`<img class="photo" src="${E(u)}" alt="รูปครุภัณฑ์" id="${box.id}">`; }catch(e){ box.textContent='โหลดรูปไม่ได้'; } }
 async function openDriveFile(fileId,mime){ try{ toast('กำลังเปิดไฟล์…'); const j=await driveCall({action:'get',id:fileId}); const bin=atob(j.data); const u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
   const url=URL.createObjectURL(new Blob([u8],{type:j.mime||mime||'application/pdf'})); window.open(url,'_blank'); }catch(e){ alert('เปิดไฟล์ไม่ได้: '+e.message); } }
-async function attachProcDoc(ids,file,a){
-  const type=prompt('ประเภทเอกสาร (เช่น ใบสั่งซื้อ / ใบส่งของ / ใบตรวจรับ / ใบเสนอราคา)','ใบสั่งซื้อ'); if(type==null) return;
+const DOC_TYPES=['ใบสั่งซื้อ/สัญญา','ใบเสนอราคา','ใบส่งของ/ใบแจ้งหนี้','ใบตรวจรับพัสดุ','บันทึกขออนุมัติ/รายงานขอซื้อ','ใบสำคัญ/หลักฐานการจ่าย','เอกสารอื่น'];
+async function attachProcDoc(ids,file,a,type){
+  type=type||'เอกสารอื่น'; const ext=(file.name.split('.').pop()||'').toLowerCase();
+  const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png'})[ext]||'';
+  if(!/^(application\/pdf|image\/jpeg|image\/png)$/.test(mime)) throw new Error('รับเฉพาะไฟล์ PDF/JPG/PNG');
   const fy=fyOf(a.acq)||curFY(); const po=a.poNo||'ไม่มีเลขที่ใบสั่ง';
   if(file.size>15*1024*1024) throw new Error('ไฟล์ใหญ่เกิน 15 MB');
   toast('กำลังส่งเอกสาร…',30000);
-  const j=await driveCall({action:'upload',kind:'doc',folder:['เอกสารจัดซื้อครุภัณฑ์','ปีงบ '+fy,safeName(po)],name:safeName(type+' '+(a.code||a.name))+'.'+(file.name.split('.').pop()||'pdf'),mime:file.type||'application/pdf',data:await blobToB64(file)});
-  const id=uid(); await saveKV('procdoc',id,{name:file.name,type,poNo:a.poNo||'',fy,fileId:j.id,mime:file.type,assetIds:ids,at:new Date().toISOString(),by:APP.me}); toast('แนบเอกสารแล้ว');
+  const j=await driveCall({action:'upload',kind:'doc',folder:['เอกสารจัดซื้อครุภัณฑ์','ปีงบ '+fy,safeName(po)],name:safeName(type.replace(/\//g,'-')+' '+(a.code||a.name)+' '+file.name.replace(/\.[^.]+$/,''))+'.'+(ext||'pdf'),mime,data:await blobToB64(file)});
+  const id=uid(); await saveKV('procdoc',id,{name:file.name,type,poNo:a.poNo||'',fy,fileId:j.id,mime,assetIds:ids,at:new Date().toISOString(),by:APP.me}); toast('แนบเอกสารแล้ว');
 }
 
 /* ---------- กำหนดเลข ---------- */
@@ -759,7 +781,7 @@ VIEWS.settings=el=>{
     <label class="f w4">ลิงก์สคริปต์ Google Drive (เว็บแอป Apps Script ของ dura@)<input id="sDrive" value="${E(st.driveUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <label class="f">ขนาดป้าย QR เริ่มต้น<select id="sLsz">${Object.entries(PRINT.LABEL_SIZES).map(([k,z])=>`<option value="${k}" ${(st.labelSize||'M')===k?'selected':''}>${z.t} (${z.cols*z.rows} ป้าย/A4)</option>`).join('')}</select></label>
     <label class="f">รูปที่ 1 ขนาดสูงสุด (KB)<input id="sPkb" type="number" value="${E(st.photoMaxKB)}"></label>
-    <label class="f"><span><input type="checkbox" id="sAllDrive" ${st.allPhotosDrive?'checked':''}> เก็บรูปทุกรูปในไดรฟ์ (เมื่อพื้นที่ระบบไม่พอ)</span></label>
+    <label class="f"><span><input type="checkbox" id="sAllDrive" ${st.allPhotosDrive?'checked':''}> เก็บรูปทั้ง 3 รูปในไดรฟ์ dura@ (ประหยัดพื้นที่ระบบ — แนะนำ) (เมื่อพื้นที่ระบบไม่พอ)</span></label>
     <label class="f w2"><span><input type="checkbox" id="sPubQr" ${st.publicQr!==false?'checked':''}> สแกน QR แล้วคนทั่วไปเห็นข้อมูลครุภัณฑ์ได้โดยไม่ต้องเข้าสู่ระบบ (ไม่แสดงชื่อผู้รับผิดชอบรายบุคคล)</span></label>
     <label class="f w2"><span><input type="checkbox" id="sPubV" ${st.publicVendor!==false?'checked':''}> แสดงชื่อ ที่อยู่ โทรศัพท์ผู้ขาย ในหน้าสแกน QR</span></label>
   </div>
@@ -772,8 +794,12 @@ VIEWS.settings=el=>{
   ${admin?`<div class="card"><h3 style="margin-top:0">ข้อมูล</h3><div class="row">
     <label class="b">นำเข้าทะเบียนครุภัณฑ์ (import_assets.json)<input type="file" id="imp" accept=".json" style="display:none"></label>
     <label class="b">นำเข้าการผูก QR ป้ายเดิม (CSV: เลขครุภัณฑ์,ค่า QR,ระบบ)<input type="file" id="impQr" accept=".csv,.txt" style="display:none"></label>
+    <button class="b" id="mvPh">ย้ายรูปที่ 1 ที่เก็บในระบบไปไดรฟ์</button>
     <label class="b">นำเข้ารูปครุภัณฑ์ (import_photos.json)<input type="file" id="impPh" accept=".json" style="display:none"></label>
-    <button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div><div class="small" id="impMsg" style="margin-top:6px"></div></div>`:`<div class="card"><button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div>`}`;
+    <button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button>
+    <label class="b d">กู้คืนจากไฟล์สำรอง<input type="file" id="restore" accept=".json" style="display:none"></label></div>
+    <p class="small muted" style="margin:6px 0 0">ไฟล์สำรองอัตโนมัติทุกคืนอยู่ในไดรฟ์ dura@ → สำรองข้อมูลเว็บพัสดุ (ห้ามแชร์) → 07 ระบบทะเบียนครุภัณฑ์ (assets) → สำรองข้อมูล · กู้คืนจะแสดงจำนวนรายการที่ต่างจากปัจจุบันให้ยืนยันก่อน</p>
+    <div class="small" id="impMsg" style="margin-top:6px"></div></div>`:`<div class="card"><button class="b" id="exp">สำรองข้อมูลทั้งหมด (JSON)</button></div>`}`;
   loadMembers();
   if(!admin) $$('#main .card:first-child input, #main .card:first-child textarea').forEach(i=>i.disabled=true);
   if($('#sSave')) $('#sSave').onclick=async()=>{ const sp=s=>s.split(',').map(x=>x.trim()).filter(Boolean);
@@ -789,6 +815,8 @@ VIEWS.settings=el=>{
   if($('#imp')) $('#imp').onchange=e=>importAssets(e.target.files[0]);
   if($('#impQr')) $('#impQr').onchange=e=>importQr(e.target.files[0]);
   if($('#impPh')) $('#impPh').onchange=e=>importPhotos(e.target.files[0]);
+  if($('#mvPh')) $('#mvPh').onclick=movePhotosToDrive;
+  if($('#restore')) $('#restore').onchange=e=>restoreBackup(e.target.files[0]);
 };
 async function loadMembers(){ const {data,error}=await APP.sb.from('ast_members').select('email,role,can_number').order('role'); const box=$('#mem'); if(!box) return;
   if(error) return box.textContent=error.message;
@@ -818,6 +846,34 @@ async function importPhotos(file){ if(!file) return; const msg={set textContent(
     }catch(e){ miss.push(p.code+' รูปที่ '+p.slot+': '+(e.message||e)); } }
   }finally{ APP.busy=false; }
   const sum=`นำเข้ารูปแล้ว ${ok} รูป`+(miss.length?` · ไม่สำเร็จ ${miss.length}: ${miss.join(' ; ')}`:''); msg.textContent=sum; alert(sum); }
+// ย้ายรูปที่ 1 จากที่เก็บในระบบ (ast-photo) ไปไดรฟ์ — สำเนาเดิมในระบบไม่ลบ (เจ้าหน้าที่ลบเองได้ภายหลัง)
+async function movePhotosToDrive(){ const todo=list().filter(r=>{ const p=(r.data.photos||{})[1]; return p&&p.storage==='supabase'&&p.bucket==='ast-photo'; });
+  if(!todo.length) return alert('ไม่มีรูปที่ 1 ที่เก็บในระบบ — รูปทั้งหมดอยู่ในไดรฟ์แล้ว');
+  if(!confirm(`ย้ายรูปที่ 1 จำนวน ${todo.length} รูป ไปเก็บในไดรฟ์?\n(สำเนาในระบบยังเก็บไว้ ไม่ลบ)`)) return;
+  const msg={set textContent(t){ const m=$('#impMsg'); if(m) m.textContent=t; }}; let ok=0; const err=[]; APP.busy=true;
+  try{ for(const r of todo){ try{ const p=r.data.photos[1]; const res=await fetch(APP.sb.storage.from('ast-photo').getPublicUrl(p.path).data.publicUrl+'?t='+Date.now()); if(!res.ok) throw new Error('อ่านรูปเดิมไม่ได้');
+      const j=await driveCall({action:'upload',kind:'photo',folder:['รูปครุภัณฑ์',r.data.cat||'ไม่ระบุประเภท'],name:`${safeName(r.data.code)}_1.jpg`,mime:'image/jpeg',data:await blobToB64(await res.blob())});
+      const cur=JSON.parse(JSON.stringify(A(r.id))); cur.photos=Object.assign({},cur.photos,{1:{storage:'drive',fileId:j.id,at:todayISO(),movedFrom:p.path}}); addHist(cur,'photo','ย้ายรูปที่ 1 ไปไดรฟ์'); await saveAsset(r.id,cur); ok++; msg.textContent=`ย้ายรูป ${ok}/${todo.length}`;
+    }catch(e){ err.push((r.data.code||r.id)+': '+(e.message||e)); } } }finally{ APP.busy=false; }
+  const sum=`ย้ายรูปที่ 1 ไปไดรฟ์แล้ว ${ok} รูป`+(err.length?` · ไม่สำเร็จ ${err.length}: ${err.slice(0,10).join(' ; ')}`:''); msg.textContent=sum; alert(sum); }
+// กู้คืน: ใช้ไฟล์จากปุ่ม "สำรองข้อมูลทั้งหมด" หรือไฟล์สำรองอัตโนมัติ (รูปแบบเดียวกัน)
+// เขียนทับเฉพาะรายการที่ต่างจากปัจจุบัน + เพิ่มรายการที่หายไป · รายการที่มีอยู่แต่ไม่อยู่ในไฟล์ไม่แตะ (ลบครุภัณฑ์ไม่ได้)
+async function restoreBackup(file){ if(!file) return; if(APP.role!=='admin') return alert('เฉพาะผู้ดูแลสูงสุด');
+  let j; try{ j=JSON.parse(await readText(file)); }catch(e){ return alert('อ่านไฟล์ไม่ได้'); }
+  if(!Array.isArray(j.assets)||!j.kv) return alert('ไฟล์นี้ไม่ใช่ไฟล์สำรองของระบบทะเบียนครุภัณฑ์');
+  const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+  const chg=[], add=[]; j.assets.forEach(r=>{ if(!r||!r.id||!r.data) return; const cur=ASSETS.get(r.id); if(!cur) add.push(r); else if(!same(cur.data,r.data)) chg.push(r); });
+  const kchg=[]; Object.entries(j.kv).forEach(([kind,o])=>Object.entries(o||{}).forEach(([id,data])=>{ if(!same((KV[kind]||{})[id],data)) kchg.push({kind,id,data}); }));
+  const extra=[...ASSETS.keys()].filter(id=>!j.assets.some(r=>r.id===id)).length;
+  if(!chg.length&&!add.length&&!kchg.length) return alert('ข้อมูลในไฟล์ตรงกับข้อมูลปัจจุบันทุกรายการ ไม่ต้องกู้คืน');
+  if(!confirm(`กู้คืนจากไฟล์สำรองวันที่ ${dTH((j.exportedAt||'').slice(0,10))||'?'}\n\n• ครุภัณฑ์ที่ข้อมูลต่างจากปัจจุบัน ${chg.length} รายการ (จะถูกเขียนทับด้วยข้อมูลในไฟล์)\n• ครุภัณฑ์ที่หายไป ${add.length} รายการ (จะเพิ่มกลับ)\n• ข้อมูลอื่น (ตั้งค่า เลขล่าสุด รอบตรวจ ฯลฯ) ${kchg.length} รายการ\n• รายการที่มีในระบบแต่ไม่มีในไฟล์ ${extra} รายการ (ไม่แตะ)\n\nแนะนำ: กด "สำรองข้อมูลทั้งหมด" เก็บข้อมูลปัจจุบันไว้ก่อน\nยืนยันกู้คืน?`)) return;
+  const msg=$('#impMsg'); APP.busy=true; let ok=0; const err=[];
+  try{
+    for(const r of chg){ try{ const d=JSON.parse(JSON.stringify(r.data)); await saveAsset(r.id,d); ok++; }catch(e){ err.push((r.data.code||r.id)+': '+e.message); } if(msg&&ok%50===0) msg.textContent=`กู้คืน ${ok}/${chg.length+add.length}`; }
+    for(const r of add){ try{ const {data:row,error}=await APP.sb.from('ast_assets').insert({id:r.id,data:r.data}).select('id,code,data,version,updated_at').single(); if(error) throw error; ASSETS.set(row.id,row); ok++; }catch(e){ err.push((r.data.code||r.id)+': '+e.message); } }
+    for(const k of kchg){ try{ await saveKV(k.kind,k.id,k.data); ok++; }catch(e){ err.push(k.kind+'/'+k.id+': '+e.message); } }
+  }finally{ APP.busy=false; }
+  const sum=`กู้คืนแล้ว ${ok} รายการ`+(err.length?` · ไม่สำเร็จ ${err.length}: ${err.slice(0,10).join(' ; ')}`:''); if($('#impMsg')) $('#impMsg').textContent=sum; alert(sum); render(); }
 async function importQr(file){ if(!file) return; const lines=(await readText(file)).split(/\r?\n/).map(l=>l.split(',')).filter(x=>x[0]&&x[1]); let ok=0,miss=[];
   for(const [code,val,sys] of lines){ const r=list().find(x=>C.norm(x.data.code)===C.norm(code)); if(!r){ miss.push(code); continue; } const a=JSON.parse(JSON.stringify(r.data)); if((a.qrLinks||[]).some(q=>q.value===val.trim())) continue; (a.qrLinks=a.qrLinks||[]).push({value:val.trim(),system:(sys||'').trim()}); try{ await saveAsset(r.id,a); ok++; }catch(e){ miss.push(code); } }
   $('#impMsg').textContent=`ผูก QR ${ok} รายการ${miss.length?` · ไม่พบ ${miss.length}: ${miss.slice(0,10).join(', ')}`:''}`; }

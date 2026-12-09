@@ -47,7 +47,8 @@ table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px s
     const join=(...x)=>x.filter(v=>v&&String(v).trim()).join(' / ');
     const list=(arr,one)=>((Array.isArray(arr)&&arr.length)?arr.map(x=>x&&typeof x==='object'?x.no:x).filter(Boolean).join(', '):(one||''));
     const place=join([a.building,a.floor?'ชั้น '+a.floor:'',a.room].filter(Boolean).join(' ')||a.place,a.section);
-    const photo=a.photo?`${SUPABASE_URL}/storage/v1/object/public/ast-photo/${encodeURIComponent(a.photo)}`:'';
+    let photo=a.photo?`${SUPABASE_URL}/storage/v1/object/public/ast-photo/${encodeURIComponent(a.photo)}`:'';
+    const drivePhoto=!photo&&a.photoDrive&&a.driveUrl;
     const rows=[['ประเภทครุภัณฑ์',a.cat],['ชื่อครุภัณฑ์',a.name],['หมายเลขครุภัณฑ์',a.code],['เลขที่สินทรัพย์หลัก (รหัสครุภัณฑ์จากระบบ GFMIS)',list(a.gfmis)],
       ['รายละเอียดครุภัณฑ์',a.spec],['ยี่ห้อ / รุ่น / หมายเลขเครื่อง',join(a.brand,a.model,a.serial)],['สถานที่ตั้ง / หน่วยงานที่รับผิดชอบ',place],
       ['วันที่ได้มา',dTH(a.acq)],['ราคา',money(a.price)],['ประเภทเงิน',list(a.funds,a.fund)],['วิธีการได้มา',[list(a.methods,a.method),a.methodOther].filter(Boolean).join(', ')],
@@ -57,6 +58,8 @@ table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px s
       ${photo?`<img class="photo" src="${E(photo)}" alt="รูปครุภัณฑ์">`:''}
       <table>${rows.filter(r=>r[1]&&String(r[1]).trim()).map(r=>`<tr><td class="k">${E(r[0])}</td><td>${E(r[1])}</td></tr>`).join('')}</table>`;
     document.title='ครุภัณฑ์ '+(a.code||'');
+    if(drivePhoto){ try{ const r=await fetch(a.driveUrl+'?pub='+encodeURIComponent(a.photoDrive)); const j=await r.json();
+      if(j.ok){ const img=document.createElement('img'); img.className='photo'; img.alt='รูปครุภัณฑ์'; img.src='data:'+(j.mime||'image/jpeg')+';base64,'+j.data; box.insertBefore(img,box.querySelector('table')); } }catch(e){} }
   }catch(e){ box.innerHTML='<div class="msg">โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่</div>'; }
 })();
 </script>
