@@ -14,6 +14,9 @@ const ASSETS=new Map();            // id -> {id,code,data,version}
 const KV={settings:{},counter:{},insp:{},disp:{},ref:{},procdoc:{}};
 const KVV={};                      // kind/id -> version
 let REPAIRS=new Map();             // เลขครุภัณฑ์ -> [{date,item,amount,note,src}]
+let FIXREQ=new Map();              // เลขครุภัณฑ์ -> [{no,date,item,cause,status,reason,completed}] จากระบบแจ้งซ่อมออนไลน์ (/fix/)
+let REPCUSTOM=[];                  // ครุภัณฑ์ที่ระบบทะเบียนคุมการแจ้งซ่อมเพิ่มเอง (ยังไม่อยู่ในทะเบียนนี้)
+let REPFLAG=new Map();             // เลขครุภัณฑ์ -> {nofix:'ข้อความ'} ช่างเห็นว่าซ่อมไม่ได้/แทงชำรุด
 let PEOPLE=[];                     // [[ชื่อ,ตำแหน่ง]]
 
 const DEF_SETTINGS={ allPhotosDrive:true,
@@ -27,7 +30,7 @@ const DEF_SETTINGS={ allPhotosDrive:true,
   driveUrl:'', headOfficer:{name:'',pos:'หัวหน้าเจ้าหน้าที่'}, deputy:{name:'',pos:'รองผู้อำนวยการด้านบริหารและยุทธศาสตร์'},
   director:{name:'',pos:'ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์',pos2:'ปฏิบัติราชการแทนอธิการบดีสถาบันพระบรมราชชนก'},
   delegation:'คำสั่งสถาบันพระบรมราชชนก ที่ ๖๒๔/๒๕๖๖ ลงวันที่ ๗ มีนาคม พ.ศ. ๒๕๖๖ เรื่อง มอบอำนาจการดำเนินการในเรื่องต่าง ๆ ให้ผู้อำนวยการวิทยาลัย ปฏิบัติราชการแทนอธิการบดีสถาบันพระบรมราชชนก ข้อ ๒ (๒.๑๙) การบริหารพัสดุ ตามกฎหมายว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ',
-  labelSize:'M', photoMaxKB:50
+  labelSize:'M', photoMaxKB:50, repWarnCount:3, repWarnPct:50
 };
 const S=()=>Object.assign({},DEF_SETTINGS,KV.settings.main||{});
 
@@ -107,14 +110,37 @@ async function loadAll(prog){
   await loadRepairs(); await loadPeople();
 }
 async function loadRepairs(){
-  REPAIRS=new Map();
+  REPAIRS=new Map(); REPFLAG=new Map(); REPCUSTOM=[];
   try{ const {data,error}=await APP.sb.from('repair_state').select('data').eq('id','main').maybeSingle(); if(error||!data||!data.data) return;
+    REPCUSTOM=(data.data.customAssets||[]).filter(c=>c&&(c.code||c.name));
     (data.data.repairs||[]).forEach(r=>{ if(!r.assetNo||r.status==='cancelled') return;
       const amount=(r.parts||[]).reduce((s,p)=>s+Math.round(num(p.qty)*num(p.price)*100)/100,0);
       const items=(r.parts||[]).map(p=>p.name).filter(Boolean).join(', ');
       const it={date:r.doneDate||r.receiveDate||'',item:[r.fix||r.symptom||'',items].filter(Boolean).join(' — '),amount,note:'ระบบแจ้งซ่อม'+(r.regNo?' เลขรับ '+r.regNo:''),src:'repair'};
-      const k=C.norm(r.assetNo); if(!REPAIRS.has(k)) REPAIRS.set(k,[]); REPAIRS.get(k).push(it); });
+      const k=C.norm(r.assetNo); if(!REPAIRS.has(k)) REPAIRS.set(k,[]); REPAIRS.get(k).push(it);
+      if(r.techVerdict==='nofix'&&(r.techCase==='dispose'||r.techCase==='replace')) REPFLAG.set(k,{nofix:'ระบบทะเบียนคุมการแจ้งซ่อม'+(r.regNo?' เลขรับ '+r.regNo:'')+': ช่างเห็นว่าซ่อมไม่ได้ ควรแทงชำรุด',date:it.date}); });
   }catch(e){}
+  await loadFixHistory();
+}
+const FIX_ST={new:'รอส่วนกลางมอบหมาย',assigned:'มอบหมายแล้ว',writer_sent:'ส่งซ่อมแล้ว',tech_received:'ช่างรับเรื่องแล้ว',tech_inspected:'ช่างตรวจสอบแล้ว',tech_done:'ส่งพัสดุแล้ว',warehouse_in_progress:'พัสดุดำเนินการ',tech_final_repair:'ช่างซ่อมขั้นสุดท้าย',completed:'เสร็จสิ้น'};
+async function loadFixHistory(){
+  FIXREQ=new Map();
+  try{ const {data,error}=await APP.sb.rpc('ast_fix_history'); if(error||!Array.isArray(data)) return;
+    data.forEach(x=>{ const k=C.norm(x.assetNo); if(!k) return; if(!FIXREQ.has(k)) FIXREQ.set(k,[]); FIXREQ.get(k).push(x);
+      if(/แทงชำรุด/.test(x.reason||'')) REPFLAG.set(k,{nofix:'ระบบแจ้งซ่อมออนไลน์ เลข '+x.no+': ช่างส่งพัสดุเงื่อนไข "'+x.reason+'"',date:x.date}); });
+  }catch(e){}
+}
+function fixReqOf(a){ return FIXREQ.get(C.norm(a.code))||[]; }
+/* คำเตือนจากการซ่อม: ช่างเห็นว่าซ่อมไม่ได้ / ซ่อมบ่อย / ค่าซ่อมสูง — เตือนเท่านั้น ไม่เปลี่ยนสถานะเอง */
+function repairWarns(a){
+  if(!a||!a.code||C.OUT_STATUS[a.status]||['broken','deteriorated','unneeded','disposing'].includes(a.status)) return [];
+  const st=S(), w=[], k=C.norm(a.code), f=REPFLAG.get(k); if(f) w.push({t:'ช่างเห็นว่าซ่อมไม่ได้',d:f.nofix});
+  const since=new Date(Date.now()-365*86400000).toISOString().slice(0,10);
+  const nFix=fixReqOf(a).filter(x=>String(x.date||'')>=since).length, nRep=repairsOf(a).filter(x=>String(x.date||'')>=since).length, n=Math.max(nFix,nRep), lim=num(st.repWarnCount)||3;
+  if(n>=lim) w.push({t:'ซ่อมบ่อย',d:'แจ้งซ่อม/ซ่อม '+n+' ครั้งใน 12 เดือน (เกณฑ์ '+lim+' ครั้ง)'});
+  const cost=C.totalCost(a), pct=num(st.repWarnPct)||50, tot=repairTotal(a);
+  if(cost&&tot/cost*100>=pct) w.push({t:'ค่าซ่อมสูง',d:'ค่าซ่อมรวม '+money(tot)+' บาท = '+(tot/cost*100).toFixed(0)+'% ของราคาทุน (เกณฑ์ '+pct+'%)'});
+  return w;
 }
 async function loadPeople(){
   PEOPLE=[]; const add=list=>(list||[]).forEach(x=>{ if(Array.isArray(x)&&x[0]) PEOPLE.push([x[0],x[1]||'']); else if(x&&x.name) PEOPLE.push([x.name,x.pos||'']); });
@@ -170,10 +196,11 @@ function statusTag(a){ const s=a.status||'use'; const cls={use:'ok',broken:'warn
 function flags(a){ const t=[]; if(!a.code) t.push('<span class="tag warn">รอกำหนดเลข</span>'); if(a.legacyDup) t.push('<span class="tag bad">เลขซ้ำ</span>');
   t.push(C.isFinanceAsset(a,S().thresholds)?'<span class="tag info">สินทรัพย์</span>':'<span class="tag">ต่ำกว่าเกณฑ์</span>');
   if(C.isFinanceAsset(a,S().thresholds)&&C.financeGroup(a)==='post2563'&&C.unitPrice(a)>=10000&&!(a.gfmis||[]).length) t.push('<span class="tag warn">รอบันทึก GFMIS</span>');
+  repairWarns(a).forEach(x=>t.push(`<span class="tag bad" title="${E(x.d)}">⚠ ${E(x.t)}</span>`));
   return t.join(''); }
 
 /* ======================= เมนู ======================= */
-const TABS=[['home','ภาพรวม'],['list','ทะเบียนครุภัณฑ์'],['number','กำหนดเลข'],['dep','ค่าเสื่อมราคา'],['insp','ตรวจสอบประจำปี'],['disp','ชำรุด/จำหน่าย'],['gfmis','GFMIS'],['print','พิมพ์/ป้าย QR'],['scan','สแกน QR'],['refs','หนังสืออ้างอิง'],['settings','ตั้งค่า']];
+const TABS=[['home','ภาพรวม'],['list','ทะเบียนครุภัณฑ์'],['number','กำหนดเลข'],['dep','ค่าเสื่อมราคา'],['insp','ตรวจสอบประจำปี'],['disp','ชำรุด/จำหน่าย'],['gfmis','GFMIS'],['print','พิมพ์/ป้าย QR'],['scan','สแกน QR'],['refs','หนังสืออ้างอิง'],['manual','คู่มือ'],['settings','ตั้งค่า']];
 function buildNav(){ $('#nav').innerHTML=TABS.map(([k,t])=>`<button data-t="${k}" class="${APP.tab===k?'on':''}">${t}</button>`).join('');
   $$('#nav button').forEach(b=>b.onclick=()=>{ APP.tab=b.dataset.t; stopScan(); buildNav(); render(); }); }
 function render(){ if(!APP.started) return; const f=VIEWS[APP.tab]||VIEWS.home; f($('#main')); $('#syncSt').textContent=''; }
@@ -193,14 +220,16 @@ VIEWS.home=el=>{
     <div>รอบันทึก GFMIS<b>${intc(all.filter(r=>/รอบันทึก GFMIS/.test(flags(r.data))).length)}</b></div>
     <div>ชำรุด/รอจำหน่าย<b>${intc(cnt(a=>['broken','deteriorated','disposing'].includes(a.status)))}</b></div>
     <div>ยังไม่มีรูป<b>${intc(cnt(a=>!(a.photos&&a.photos[1])))}</b></div>
+    <div class="click" id="kRepWarn" title="ช่างเห็นว่าซ่อมไม่ได้ / ซ่อมบ่อย / ค่าซ่อมสูง">ควรพิจารณาแจ้งชำรุด<b>${intc(cnt(a=>repairWarns(a).length>0))}</b><span class="small muted">กดเพื่อดูรายการ</span></div>
   </div>
   <div class="card" style="margin-top:12px"><h3 style="margin-top:0">แยกตามประเภท (ในทะเบียน ณ ปีงบ ${fy})</h3>
   <table class="t"><thead><tr><th>ประเภทครุภัณฑ์</th><th class="num">จำนวน</th><th class="num">มูลค่า (บาท)</th><th class="num">ถึงเกณฑ์</th><th class="num">ชำรุด/รอจำหน่าย</th></tr></thead><tbody>
   ${Object.entries(by).sort((a,b)=>b[1].n-a[1].n).map(([c,x])=>`<tr class="click" data-c="${E(c)}"><td>ครุภัณฑ์${E(c)}</td><td class="num">${intc(x.n)}</td><td class="num">${money(x.v)}</td><td class="num">${intc(x.fin)}</td><td class="num">${intc(x.broken)}</td></tr>`).join('')}
   </tbody></table></div>
   ${ASSETS.size?'':`<div class="card"><b>ยังไม่มีข้อมูลครุภัณฑ์</b><p>ผู้ดูแลสูงสุด: ไปที่ "ตั้งค่า" → "นำเข้าทะเบียนครุภัณฑ์" เลือกไฟล์ import_assets.json</p></div>`}
-  <p class="small muted">ข้อมูลซ่อมจากระบบแจ้งซ่อม: ${REPAIRS.size?intc(REPAIRS.size)+' หมายเลขครุภัณฑ์':'อ่านไม่ได้/ยังไม่มี (ต้องมีสิทธิ์ระบบแจ้งซ่อมด้วย)'} · รายชื่อบุคลากร ${PEOPLE.length} คน</p>`;
+  <p class="small muted">ข้อมูลซ่อมจากระบบทะเบียนคุมการแจ้งซ่อม: ${REPAIRS.size?intc(REPAIRS.size)+' หมายเลขครุภัณฑ์':'อ่านไม่ได้/ยังไม่มี (ต้องมีสิทธิ์ระบบนั้นด้วย)'} · จากระบบแจ้งซ่อมออนไลน์: ${FIXREQ.size?intc(FIXREQ.size)+' หมายเลขครุภัณฑ์':'ยังไม่มี/ยังไม่ได้รัน SQL 19'} · รายชื่อบุคลากร ${PEOPLE.length} คน</p>`;
   $$('tr[data-c]',el).forEach(tr=>tr.onclick=()=>{ LS.cat=tr.dataset.c; APP.tab='list'; buildNav(); render(); });
+  $('#kRepWarn',el).onclick=()=>{ Object.assign(LS,{q:'',cat:'',status:'active',fin:'',fy:'',flag:'repwarn',page:0}); APP.tab='list'; buildNav(); render(); };
 };
 
 /* ---------- ทะเบียน (ค้นหา/กรอง/เลือก) ---------- */
@@ -220,7 +249,8 @@ function filtered(){
     if(LS.flag==='nolabel'&&(a.labelPrinted||(a.qrLinks||[]).length)) return false;
     if(LS.flag==='gfmis'&&!/รอบันทึก GFMIS/.test(flags(a))) return false;
     if(LS.flag==='lifeflag'&&!(a.lifeFlag||!a.life)) return false;
-    if(LS.flag==='repair'&&!repairsOf(a).length) return false;
+    if(LS.flag==='repair'&&!repairsOf(a).length&&!fixReqOf(a).length) return false;
+    if(LS.flag==='repwarn'&&!repairWarns(a).length) return false;
     if(LS.flag==='nogfmis'&&!(C.isFinanceAsset(a,th)&&!(a.gfmis||[]).length)) return false;
     if(ts.length&&!C.matchAll(searchText(r),ts)) return false;
     return true; }).sort((x,y)=>String(x.data.cat).localeCompare(String(y.data.cat),'th')||String(x.data.acq||'').localeCompare(String(y.data.acq||''))||String(x.data.code).localeCompare(String(y.data.code),'th',{numeric:true}));
@@ -234,7 +264,7 @@ VIEWS.list=el=>{
     <select id="lst"><option value="active">ในทะเบียน (ยังไม่จำหน่าย)</option><option value="all">ทั้งหมด (รวมจำหน่ายแล้ว)</option>${Object.entries(STATUS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
     <select id="lfin"><option value="">ถึงเกณฑ์ + ต่ำกว่าเกณฑ์</option><option value="fin">ถึงเกณฑ์ส่งการเงิน</option><option value="low">ต่ำกว่าเกณฑ์</option></select>
     <select id="lfy"><option value="">ทุกปีงบที่ได้มา</option>${fys.map(f=>`<option ${LS.fy==String(f)?'selected':''}>${f}</option>`).join('')}</select>
-    <select id="lflag"><option value="">—</option><option value="nocode">รอกำหนดเลข</option><option value="dup">เลขซ้ำ</option><option value="nophoto">ยังไม่มีรูป</option><option value="nolabel">ยังไม่พิมพ์ป้าย</option><option value="gfmis">รอบันทึก GFMIS</option><option value="lifeflag">อายุใช้งานผิดปกติ/ไม่มี</option><option value="repair">มีประวัติซ่อม</option><option value="nogfmis">ถึงเกณฑ์แต่ยังไม่มีเลข GFMIS</option></select>
+    <select id="lflag"><option value="">—</option><option value="nocode">รอกำหนดเลข</option><option value="dup">เลขซ้ำ</option><option value="nophoto">ยังไม่มีรูป</option><option value="nolabel">ยังไม่พิมพ์ป้าย</option><option value="gfmis">รอบันทึก GFMIS</option><option value="lifeflag">อายุใช้งานผิดปกติ/ไม่มี</option><option value="repair">มีประวัติซ่อม/แจ้งซ่อม</option><option value="repwarn">⚠ ควรพิจารณาแจ้งชำรุด (จากการซ่อม)</option><option value="nogfmis">ถึงเกณฑ์แต่ยังไม่มีเลข GFMIS</option></select>
     <button class="b p" id="lnew">+ ลงทะเบียนครุภัณฑ์ใหม่</button></div>
     <div class="row small" style="margin-top:6px" id="lsum"></div></div><div id="lres"></div>`;
   $('#lst').value=LS.status; $('#lfin').value=LS.fin; $('#lflag').value=LS.flag;
@@ -268,7 +298,8 @@ function drawList(){
 function ov(title,body,foot,wide){ const el=document.createElement('div'); el.className='ov'; el.innerHTML=`<div class="modal" style="${wide?'max-width:1150px':''}"><div class="mh"><h2>${title}</h2><span style="margin-left:auto"></span><button class="b sm" data-x>✕ ปิด</button></div><div class="mb">${body}</div>${foot?`<div class="mf">${foot}</div>`:''}</div>`; document.body.appendChild(el); $('[data-x]',el).onclick=()=>el.remove(); return el; }
 function opt(list,cur,blank){ return (blank!==false?`<option value="">${blank||''}</option>`:'')+list.map(x=>`<option ${String(cur)===String(x)?'selected':''}>${E(x)}</option>`).join(''); }
 function peopleList(){ return `<datalist id="dlPeople">${PEOPLE.map(p=>`<option value="${E(p[0])}">${E(p[1])}</option>`).join('')}</datalist>`; }
-function blankAsset(){ return {code:'',name:'',cat:'',qty:1,unit:'',price:'',acq:todayISO(),life:'',fund:'',funds:[],method:'',methods:[],status:'use',photos:{},gfmis:[],qrLinks:[],history:[],repairsManual:[]}; }
+let PREFILL=null;
+function blankAsset(){ const p=PREFILL; PREFILL=null; return Object.assign({code:'',name:'',cat:'',qty:1,unit:'',price:'',acq:todayISO(),life:'',fund:'',funds:[],method:'',methods:[],status:'use',photos:{},gfmis:[],qrLinks:[],history:[],repairsManual:[]},p||{}); }
 function lifeDefault(cat){ const c=(S().cats||[]).find(x=>x.name===cat); return c&&c.life?c.life:''; }
 
 function openAsset(id){
@@ -333,6 +364,7 @@ function openAsset(id){
   <div class="sec">ประวัติการซ่อมบำรุง (รวม ${money(repairTotal(a))} บาท${C.totalCost(a)?` = ${(repairTotal(a)/C.totalCost(a)*100).toFixed(1)}% ของราคาทุน`:''})</div>
   <table class="t"><thead><tr><th>วันที่</th><th>รายการ</th><th class="num">จำนวนเงิน</th><th>หมายเหตุ</th><th></th></tr></thead><tbody id="repBody">${rep.map((x,i)=>`<tr><td>${E(dTH(x.date))}</td><td>${E(x.item)}</td><td class="num">${money(x.amount)}</td><td class="small">${E(x.note)}</td><td>${x.src==='manual'?`<button class="b sm d" data-delrep="${(a.repairsManual||[]).indexOf((a.repairsManual||[]).find(m=>m.date===x.date&&m.item===x.item))}">ลบ</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">ไม่มี</td></tr>'}</tbody></table>
   <button class="b sm" id="repAdd">+ เพิ่มประวัติซ่อม (ก่อนมีระบบ/นอกระบบ)</button>
+  ${(()=>{ const fr=fixReqOf(a); return fr.length?`<div class="sec">การแจ้งซ่อมจากระบบแจ้งซ่อมออนไลน์ (${fr.length} ครั้ง)</div><table class="t"><thead><tr><th>วันที่แจ้ง</th><th>เลขแจ้งซ่อม</th><th>รายการ / อาการ</th><th>สถานะ</th><th>เสร็จ</th></tr></thead><tbody>${fr.map(x=>`<tr><td>${E(dTH(x.date))}</td><td><a href="../fix/?no=${encodeURIComponent(x.no)}" target="_blank" rel="noopener">${E(x.no)}</a></td><td>${E(x.item)}${x.cause?`<div class="small muted">${E(x.cause)}</div>`:''}</td><td class="small">${E(FIX_ST[x.status]||x.status)}${x.reason?`<div class="muted">${E(x.reason)}</div>`:''}</td><td class="small">${E(dTH(x.completed||''))}</td></tr>`).join('')}</tbody></table><div class="small muted">ค่าใช้จ่ายของงานที่ส่งพัสดุบันทึกในระบบทะเบียนคุมการแจ้งซ่อม (ตารางด้านบน)</div>`:''; })()}
   ${a.history&&a.history.length?`<div class="sec">ประวัติการเปลี่ยนแปลง</div><div class="small" style="max-height:160px;overflow:auto">${a.history.slice().reverse().map(h=>`<div>${E(dTH(h.at.slice(0,10)))} ${E(h.at.slice(11,16))} · ${E((h.by||'').split('@')[0])} · ${E(h.text)}</div>`).join('')}</div>`:''}
   ${a.src?`<p class="small muted">นำเข้าจาก ${E(a.src)}</p>`:''}`;
   const foot=`<button class="b p" id="fSave">บันทึก</button>${id?`<button class="b" id="fPrint">พิมพ์ทะเบียน…</button><span class="small" style="align-self:center">ป้าย QR:</span>${Object.entries(PRINT.LABEL_SIZES).map(([k,z])=>`<button class="b sm fLabel" data-sz="${k}">${z.t}</button>`).join('')}<button class="b" id="fDisp">แจ้งชำรุด/เสนอจำหน่าย</button>`:''}${id&&APP.role==='admin'&&!a.voided?'<button class="b d" id="fVoid" style="margin-left:auto">ยกเลิกรายการที่ลงผิด</button>':''}`;
@@ -476,7 +508,15 @@ VIEWS.number=el=>{
   </tbody></table>${APP.canNum?'<button class="b sm" id="nAdd" style="margin-top:8px">+ เพิ่มรหัสหน้าใหม่</button>':''}</div>
   <div class="card"><h3 style="margin-top:0">ครุภัณฑ์รอกำหนดเลข (${pend.length})</h3>
   <table class="t"><thead><tr><th>รายการ</th><th>ประเภท</th><th>ได้มา</th><th class="num">ราคา</th><th>เลขที่ใบสั่ง</th></tr></thead><tbody>
-  ${pend.map(r=>`<tr class="click" data-id="${r.id}"><td>${E(r.data.name)}</td><td>${E(r.data.cat)}</td><td>${E(dTH(r.data.acq))}</td><td class="num">${money(r.data.price)}</td><td>${E(r.data.poNo)}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">ไม่มี</td></tr>'}</tbody></table></div>`;
+  ${pend.map(r=>`<tr class="click" data-id="${r.id}"><td>${E(r.data.name)}</td><td>${E(r.data.cat)}</td><td>${E(dTH(r.data.acq))}</td><td class="num">${money(r.data.price)}</td><td>${E(r.data.poNo)}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">ไม่มี</td></tr>'}</tbody></table></div>
+  ${(()=>{ const have=new Set(list().map(r=>C.norm(r.data.code))); const cu=REPCUSTOM.filter(c=>!c.code||!have.has(C.norm(c.code)));
+    return `<div class="card"><h3 style="margin-top:0">ครุภัณฑ์ที่ระบบทะเบียนคุมการแจ้งซ่อมเพิ่มเอง แต่ยังไม่อยู่ในทะเบียนนี้ (${cu.length})</h3>
+    <p class="small muted">ตรวจว่าควรลงทะเบียนหรือไม่ · กด "ลงทะเบียน" ระบบเปิดแบบฟอร์มพร้อมข้อมูลที่มี (ตรวจและแก้ก่อนบันทึก) · ${REPAIRS.size||REPCUSTOM.length?'':'อ่านระบบแจ้งซ่อมไม่ได้ (ต้องมีสิทธิ์ระบบนั้นด้วย)'}</p>
+    <table class="t"><thead><tr><th>เลขที่ระบบแจ้งซ่อมบันทึก</th><th>รายการ</th><th>ยี่ห้อ / รุ่น / S/N</th><th>ที่ตั้ง</th><th class="num">ราคา</th><th></th></tr></thead><tbody>
+    ${cu.map((c,i)=>`<tr><td>${E(c.code||'—')}</td><td>${E(c.name)}${c.disposed?' <span class="tag warn">ระบบแจ้งซ่อมบันทึกว่าแทงชำรุด</span>':''}${c.note?`<div class="small muted">${E(c.note)}</div>`:''}</td><td class="small">${E([c.brand,c.model,c.serial?'S/N '+c.serial:''].filter(Boolean).join(' '))}</td><td class="small">${E([c.building,c.floor?'ชั้น '+c.floor:'',c.room].filter(Boolean).join(' '))}</td><td class="num">${money(c.price)}</td><td>${APP.role==='backup'?'':`<button class="b sm" data-cureg="${i}">ลงทะเบียน</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">ไม่มี</td></tr>'}</tbody></table></div>`; })()}`;
+  $$('[data-cureg]',el).forEach(b=>b.onclick=()=>{ const have=new Set(list().map(r=>C.norm(r.data.code))); const c=REPCUSTOM.filter(c=>!c.code||!have.has(C.norm(c.code)))[+b.dataset.cureg]; if(!c) return;
+    PREFILL={code:'',codeOrig:c.code||'',name:c.name||'',brand:c.brand||'',model:c.model||'',serial:c.serial||'',cat:c.cat&&CATS.includes(c.cat)?c.cat:'',price:c.price===''||c.price==null?'':c.price,acq:c.acqDate||'',building:c.building||'',floor:c.floor||'',room:c.room||'',note:[c.note,'ลงทะเบียนจากรายการที่ระบบทะเบียนคุมการแจ้งซ่อมเพิ่มเอง'+(c.code?' (เลขเดิม '+c.code+')':'')].filter(Boolean).join(' · ')};
+    openAsset(null); });
   $$('tr[data-id]',el).forEach(tr=>tr.onclick=()=>openAsset(tr.dataset.id));
   $$('[data-ed]',el).forEach(b=>b.onclick=async()=>{ const r=rows.find(x=>x.key===b.dataset.ed); const v=prompt(`เลขล่าสุดของ ${r.prefix}…/${r.year} (ตอนนี้ ${r.last})`,r.last); if(v==null) return; const why=prompt('เหตุผล (เช่น มีเอกสารแทรก/ข้ามเลข)'); if(!why) return;
     const c=Object.assign({prefix:r.prefix,year:r.year,width:r.width,history:[]},KV.counter[r.key]||{}); c.history=(c.history||[]).concat([{at:new Date().toISOString(),by:APP.me,from:r.last,to:num(v),why}]); c.last=num(v); c.manual=true;
@@ -781,6 +821,8 @@ VIEWS.settings=el=>{
     <label class="f w4">ลิงก์สคริปต์ Google Drive (เว็บแอป Apps Script ของ dura@)<input id="sDrive" value="${E(st.driveUrl)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <label class="f">ขนาดป้าย QR เริ่มต้น<select id="sLsz">${Object.entries(PRINT.LABEL_SIZES).map(([k,z])=>`<option value="${k}" ${(st.labelSize||'M')===k?'selected':''}>${z.t} (${z.cols*z.rows} ป้าย/A4)</option>`).join('')}</select></label>
     <label class="f">รูปที่ 1 ขนาดสูงสุด (KB)<input id="sPkb" type="number" value="${E(st.photoMaxKB)}"></label>
+    <label class="f">เตือน "ซ่อมบ่อย" เมื่อซ่อมใน 12 เดือน ตั้งแต่ (ครั้ง)<input id="sRwN" type="number" min="1" value="${E(st.repWarnCount)}"></label>
+    <label class="f">เตือน "ค่าซ่อมสูง" เมื่อค่าซ่อมรวม ตั้งแต่ (% ของราคาทุน)<input id="sRwP" type="number" min="1" value="${E(st.repWarnPct)}"></label>
     <label class="f"><span><input type="checkbox" id="sAllDrive" ${st.allPhotosDrive?'checked':''}> เก็บรูปทั้ง 3 รูปในไดรฟ์ dura@ (ประหยัดพื้นที่ระบบ — แนะนำ) (เมื่อพื้นที่ระบบไม่พอ)</span></label>
     <label class="f w2"><span><input type="checkbox" id="sPubQr" ${st.publicQr!==false?'checked':''}> สแกน QR แล้วคนทั่วไปเห็นข้อมูลครุภัณฑ์ได้โดยไม่ต้องเข้าสู่ระบบ (ไม่แสดงชื่อผู้รับผิดชอบรายบุคคล)</span></label>
     <label class="f w2"><span><input type="checkbox" id="sPubV" ${st.publicVendor!==false?'checked':''}> แสดงชื่อ ที่อยู่ โทรศัพท์ผู้ขาย ในหน้าสแกน QR</span></label>
@@ -806,7 +848,7 @@ VIEWS.settings=el=>{
     const d=Object.assign({},KV.settings.main||{},{org:$('#sOrg').value.trim(),govUnit:$('#sGov').value.trim(),phone:$('#sPhone').value.trim(),docPrefix:$('#sDocP').value.trim(),
       headOfficer:{name:$('#sHO').value.trim(),pos:$('#sHOp').value.trim()},deputy:{name:$('#sDP').value.trim(),pos:$('#sDPp').value.trim()},director:{name:$('#sDR').value.trim(),pos:$('#sDRp').value.trim(),pos2:$('#sDRp2').value.trim()},
       delegation:$('#sDel').value.trim(),buildings:sp($('#sBld').value),sections:sp($('#sSec').value),funds:sp($('#sFund').value),methods:sp($('#sMeth').value),driveUrl:$('#sDrive').value.trim(),
-      labelSize:$('#sLsz').value||'M',photoMaxKB:num($('#sPkb').value)||50,allPhotosDrive:$('#sAllDrive').checked,publicQr:$('#sPubQr').checked,publicVendor:$('#sPubV').checked,
+      labelSize:$('#sLsz').value||'M',photoMaxKB:num($('#sPkb').value)||50,repWarnCount:num($('#sRwN').value)||3,repWarnPct:num($('#sRwP').value)||50,allPhotosDrive:$('#sAllDrive').checked,publicQr:$('#sPubQr').checked,publicVendor:$('#sPubV').checked,
       cats:st.cats.map((c,i)=>({name:c.name,life:$(`[data-cat="${i}"]`).value?num($(`[data-cat="${i}"]`).value):null})),
       thresholds:st.thresholds.map((t,i)=>Object.assign({},t,{min:$(`[data-th="${i}"]`).value===''?null:num($(`[data-th="${i}"]`).value)}))});
     try{ await saveKV('settings','main',d); toast('บันทึกตั้งค่าแล้ว'); }catch(e){ alert(e.message); } };

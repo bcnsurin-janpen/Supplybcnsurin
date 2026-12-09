@@ -557,9 +557,10 @@ const CLOUD=(()=>{
     if(!file){ alert('เลือกไฟล์ repair-ref.json ก่อน'); return; }
     let d; try{ d=JSON.parse(await file.text()); }catch(e){ alert('อ่านไฟล์ไม่ได้ ไม่ใช่ไฟล์ JSON'); return; }
     if(!d||d.app!=='repair-ref'||!Array.isArray(d.staff)||!d.assets||!Array.isArray(d.assets.rows)){ alert('ไฟล์นี้ไม่ใช่ไฟล์ข้อมูลอ้างอิงของระบบแจ้งซ่อม'); return; }
-    if(!confirm('นำเข้ารายชื่อบุคลากร '+d.staff.length+' คน และทะเบียนครุภัณฑ์ '+d.assets.rows.length+' รายการ แทนที่ข้อมูลอ้างอิงเดิมในระบบ?')) return;
+    const linked=AS().rows.length&&AS().rows[0][11]==='ast';
+    if(!confirm(linked?'ทะเบียนครุภัณฑ์เชื่อมกับระบบทะเบียนครุภัณฑ์แล้ว (อัปเดตอัตโนมัติ) จะนำเข้าเฉพาะรายชื่อบุคลากร '+d.staff.length+' คน ไม่นำเข้าทะเบียนครุภัณฑ์จากไฟล์ ดำเนินการต่อ?':'นำเข้ารายชื่อบุคลากร '+d.staff.length+' คน และทะเบียนครุภัณฑ์ '+d.assets.rows.length+' รายการ แทนที่ข้อมูลอ้างอิงเดิมในระบบ?')) return;
     const a=await sb.rpc('save_repair_ref',{p_key:'staff',p_data:d.staff}); if(a.error){ alert('นำเข้ารายชื่อบุคลากรไม่สำเร็จ: '+a.error.message); return; }
-    const b=await sb.rpc('save_repair_ref',{p_key:'assets',p_data:d.assets}); if(b.error){ alert('นำเข้าทะเบียนครุภัณฑ์ไม่สำเร็จ: '+b.error.message); return; }
+    if(!linked){ const b=await sb.rpc('save_repair_ref',{p_key:'assets',p_data:d.assets}); if(b.error){ alert('นำเข้าทะเบียนครุภัณฑ์ไม่สำเร็จ: '+b.error.message); return; } }
     await loadRefs(); refresh(); toast('นำเข้าข้อมูลอ้างอิงแล้ว');
   }
   window.addEventListener('beforeunload',e=>{ if(pending||saving){ e.preventDefault(); e.returnValue=''; } });
@@ -803,6 +804,8 @@ function floorOptions(){const n=FLOORS[$("[name=building]").value.trim()]||10;$(
 /* ===== ทะเบียนครุภัณฑ์ (เก็บในตาราง repair_ref ของฐานข้อมูล โหลดหลังเข้าสู่ระบบ) ===== */
 let _AS=null,_ASIX=null,_ASMAP=null;
 function AS(){if(!_AS)_AS={cats:[],rows:[],source:"-"};return _AS;}
+const AST_ST={broken:"ชำรุด",deteriorated:"เสื่อมสภาพ",unneeded:"หมดความจำเป็น",lost:"สูญหาย",notfound:"ไม่พบ",disposing:"รอจำหน่าย",disposed:"จำหน่ายแล้ว",transferred:"โอนออก"};
+function dispLabel(r){return r[11]==="ast"&&r[14]&&r[14]!=="use"?(AST_ST[r[14]]||r[14]):"แทงชำรุดแล้ว";}
 function setAssets(a){_AS=a&&Array.isArray(a.rows)?a:{cats:[],rows:[],source:"-"};asReset();}
 // แถว: [0 เลข,1 ชื่อ,2 ยี่ห้อ,3 รุ่น,4 ที่ตั้ง,5 ราคา,6 วันที่ได้มา,7 ประเภท,8 หมายเหตุ,9 แทงชำรุด,10 ชื่อเต็ม]
 const normCode=c=>String(c||"").toLowerCase().replace(/^\d+\s+/,"").replace(/วพ(บ)?\.?สร\.?/g,"").replace(/[\s]/g,"");
@@ -838,7 +841,7 @@ function showAssetInfo(){
   if(M.length){const r=M[0],price=num(r[5]);
     html+=`<b>ตามทะเบียนครุภัณฑ์:</b> ${esc(r[10]||r[1])} · ${esc(catName(r))}${price?` · ราคา ${money(price)} บาท`:""}${r[6]?` · ได้มา ${ymd(r[6])}`:""}${r[4]?` · ที่ตั้ง ${esc(r[4])}`:""}`;
     if(M.length>1)html+=` <span class="mute">(เลขนี้มีในทะเบียน ${M.length} รายการ)</span>`;
-    if(r[9])html+=`<br><span class="dispflag">⚠ ทะเบียนครุภัณฑ์บันทึกว่าแทงชำรุดแล้ว</span>`;
+    if(r[9])html+=`<br><span class="dispflag">⚠ ทะเบียนครุภัณฑ์บันทึกสถานะว่า ${esc(dispLabel(r))}</span>`;
     if(r[8])html+=`<br><span class="mute">หมายเหตุในทะเบียน: ${esc(r[8])}</span>`;
     const tot=h.cost;html+=`<br>ประวัติซ่อมในระบบนี้ (ไม่รวมเรื่องนี้): ${h.n} ครั้ง รวม ${money(tot)} บาท${price&&tot?` = <b class="${tot/price*100>=num(S().costPct)?"late":""}">${(tot/price*100).toFixed(0)}% ของราคา</b>`:""}`;
   }else{html=`<span class="mute">ไม่พบเลขนี้ในทะเบียนครุภัณฑ์ (${esc(AS().source)}) · ตรวจเลขอีกครั้ง หรือเป็นครุภัณฑ์ที่ยังไม่ได้ลงทะเบียน</span>${h.n?`<br>ประวัติซ่อมในระบบนี้: ${h.n} ครั้ง รวม ${money(h.cost)} บาท`:""}`;}
@@ -850,7 +853,7 @@ function renderSug(){
   if(q.length<2){box.style.display="none";sugRows=[];return;}
   const {hits,total}=asSearch(q);sugRows=hits;sugIdx=-1;
   if(!hits.length){box.innerHTML=`<div class="hd">ไม่พบในทะเบียนครุภัณฑ์ — พิมพ์เลขเองได้</div>`;box.style.display="block";return;}
-  box.innerHTML=`<div class="hd">พบ ${total>=400?"มากกว่า 400":total} รายการ${total>hits.length?` · แสดง ${hits.length} รายการแรก พิมพ์เพิ่มเพื่อกรอง`:""} · ↑↓ เลือก Enter ยืนยัน</div>`+hits.map((r,i)=>`<div class="it" data-i="${i}"><span class="cd">${esc(r[0])}</span> · ${esc(r[10]||r[1])}${r[9]?` <span class="dispflag">แทงชำรุดแล้ว</span>`:""}<div class="sm2">${esc(catName(r))}${r[4]?" · "+esc(r[4]):""}${num(r[5])?" · "+money(r[5])+" บาท":""}${r[6]?" · ได้มา "+ymd(r[6]):""}</div></div>`).join("");
+  box.innerHTML=`<div class="hd">พบ ${total>=400?"มากกว่า 400":total} รายการ${total>hits.length?` · แสดง ${hits.length} รายการแรก พิมพ์เพิ่มเพื่อกรอง`:""} · ↑↓ เลือก Enter ยืนยัน</div>`+hits.map((r,i)=>`<div class="it" data-i="${i}"><span class="cd">${esc(r[0])}</span> · ${esc(r[10]||r[1])}${r[9]?` <span class="dispflag">${esc(dispLabel(r))}</span>`:""}<div class="sm2">${esc(catName(r))}${r[4]?" · "+esc(r[4]):""}${num(r[5])?" · "+money(r[5])+" บาท":""}${r[6]?" · ได้มา "+ymd(r[6]):""}</div></div>`).join("");
   box.style.display="block";
 }
 function pickAsset(r){
@@ -860,7 +863,7 @@ function pickAsset(r){
   set("itemName",r[1]);set("brand",r[2]);set("model",r[3]);if(r[13])set("serial",r[13]);
   if(!$("[name=building]").value&&!$("[name=floor]").value&&!$("[name=room]").value&&r[4]){const L=parseLoc(r[4]);set("building",L.building);set("floor",L.floor);set("room",L.room);}
   floorOptions();typeUi();showAssetInfo();
-  if(r[9])toast("ครุภัณฑ์นี้ทะเบียนบันทึกว่าแทงชำรุดแล้ว โปรดตรวจสอบ");
+  if(r[9])toast("ทะเบียนครุภัณฑ์บันทึกสถานะของครุภัณฑ์นี้ว่า "+dispLabel(r)+" โปรดตรวจสอบ");
 }
 function brandModel(r){return [r.brand?"ยี่ห้อ "+r.brand:"",r.model?"รุ่น "+r.model:""].filter(Boolean).join(" ");}
 function itemText(r){return [r.itemName,brandModel(r),isAsset(r)&&r.assetNo?("หมายเลข "+r.assetNo):"",r.serial?("S/N "+r.serial):"",r.location?("("+r.location+")"):""].filter(Boolean).join(" ");}

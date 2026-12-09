@@ -54,3 +54,32 @@ table.t tr.click:hover td{background:#f5f8fb}
 @media (max-width:640px){main{padding:8px}header h1{font-size:16px}header .sub{display:none}label.f.w2{grid-column:auto}.hide-m{display:none}}
 
 input,select,textarea,button{font-family:inherit;font-size:inherit}
+
+/* สีแท็บเมนูไล่สี (ตั้งค่า = ขาว) — 9 ธ.ค. 2569 */
+nav{gap:4px;padding-top:6px}
+nav button{border-radius:8px 8px 0 0;color:var(--tc,var(--muted));background:var(--tb,#fff)}
+nav button:hover{filter:brightness(.97)}
+nav button.on{background:var(--ta,#fff);color:var(--tc,var(--brand));border-bottom-color:var(--tl,var(--brand))}
+nav button[data-t="home"]{--tb:#fdeeee;--ta:#fbd5d5;--tl:#dc2626;--tc:#991b1b}
+nav button[data-t="list"]{--tb:#fff3e6;--ta:#fed7aa;--tl:#ea580c;--tc:#9a3412}
+nav button[data-t="number"]{--tb:#fff7e0;--ta:#fde3a1;--tl:#d97706;--tc:#92400e}
+nav button[data-t="dep"]{--tb:#fefbe3;--ta:#fdeca0;--tl:#ca8a04;--tc:#854d0e}
+nav button[data-t="insp"]{--tb:#f3fae6;--ta:#dcf0b8;--tl:#65a30d;--tc:#3f6212}
+nav button[data-t="disp"]{--tb:#e6f2ea;--ta:#c3e3cd;--tl:#166534;--tc:#14532d}
+nav button[data-t="gfmis"]{--tb:#e6f6f4;--ta:#bfe8e2;--tl:#0d9488;--tc:#115e59}
+nav button[data-t="print"]{--tb:#e9f6fc;--ta:#c4e7f7;--tl:#0284c7;--tc:#075985}
+nav button[data-t="scan"]{--tb:#eaf0fd;--ta:#c9d8fa;--tl:#2563eb;--tc:#1e40af}
+nav button[data-t="refs"]{--tb:#eeedfd;--ta:#d5d2fa;--tl:#4f46e5;--tc:#3730a3}
+nav button[data-t="manual"]{--tb:#f5ecfd;--ta:#e4cdf9;--tl:#9333ea;--tc:#6b21a8}
+nav button[data-t="settings"]{--tb:#ffffff;--ta:#ffffff;--tl:#475569;--tc:#334155;border:1px solid var(--line);border-bottom:3px solid transparent}
+nav button[data-t="settings"].on{border-bottom-color:#475569}
+
+/* คู่มือ */
+.man h2{font-size:18px;margin:18px 0 6px;color:var(--brand);border-bottom:2px solid var(--brand-2);padding-bottom:4px}
+.man h3{font-size:15px;margin:12px 0 4px}
+.man ol,.man ul{margin:4px 0 8px;padding-left:22px}
+.man li{margin:2px 0}
+.man .note{background:#fff8e6;border-left:4px solid #e0a100;padding:6px 10px;border-radius:4px;margin:6px 0;font-size:13.5px}
+.man .toc a{display:inline-block;margin:2px 10px 2px 0}
+.man table.t td,.man table.t th{font-size:13px}
+@media print{header,nav,.noprint,#toast{display:none!important}main{padding:0;max-width:none}.card{border:0;padding:0}.man h2{break-after:avoid}body{background:#fff}}
