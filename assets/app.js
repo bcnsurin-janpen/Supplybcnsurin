@@ -323,9 +323,11 @@ function openAsset(id){
   <div id="gfBox"></div><button class="b sm" id="gfAdd">+ เพิ่มเลขสินทรัพย์</button> <span class="small muted">ครุภัณฑ์ชุด: ใส่ 1 เลขที่ตัวหลักก่อน ถ้าต้องแยก เพิ่มแถวและระบุชิ้นย่อย</span>
   <div class="sec">QR / ลิงก์ป้ายเดิมของระบบอื่น</div>
   <div id="qrBox"></div><button class="b sm" id="qrAdd">+ ผูก QR ป้ายเดิม</button>
-  ${id?`<div class="sec">เอกสารการจัดซื้อ (ไดรฟ์)</div>
-  <div>${docs.map(([k,d])=>`<div class="small">📄 <a href="#" data-doc="${E(k)}">${E(d.name)}</a> <span class="muted">${E(d.type||'')} ${E(d.poNo||'')}</span> <button class="b sm d" data-docdel="${E(k)}">ลบ</button></div>`).join('')||'<span class="small muted">ยังไม่มี</span>'}</div>
-  <label class="b sm">+ แนบเอกสารจัดซื้อ (PDF/รูป)<input type="file" id="docIn" accept="application/pdf,image/*" style="display:none"></label>`:''}
+  <div class="sec">สำเนาเอกสารการจัดซื้อ (เก็บในไดรฟ์ dura@ · เปิดดูจากระบบได้)</div>
+  <div>${docs.map(([k,d])=>`<div class="small">📄 <a href="#" data-doc="${E(k)}">${E(d.name)}</a> <span class="muted">${E(d.type||'')} ${E(d.poNo||'')}</span> <button class="b sm d" data-docdel="${E(k)}">ลบ</button></div>`).join('')}<div id="pendDocs"></div>${docs.length?'':'<span class="small muted" id="noDocs">ยังไม่มี</span>'}</div>
+  <div class="row" style="margin-top:4px"><select id="docType">${DOC_TYPES.map(t=>`<option>${E(t)}</option>`).join('')}</select>
+  <label class="b sm">+ แนบสำเนาเอกสาร (PDF/JPG/PNG เลือกได้หลายไฟล์)<input type="file" id="docIn" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple style="display:none"></label>
+  <span class="small muted">${id?'ส่งเข้าไดรฟ์ทันที':'ไฟล์จะส่งเข้าไดรฟ์หลังกด "บันทึก"'} · ไม่เกิน 15 MB ต่อไฟล์</span></div>
   <div class="sec">ค่าเสื่อมราคา (ค่าเสื่อมรายตัว — ${C.isFinanceAsset(a,st.thresholds)?'<span class="tag info">ถึงเกณฑ์ส่งการเงิน</span>':'<span class="tag">ต่ำกว่าเกณฑ์: เพื่อการบริหารพัสดุ ไม่บันทึกบัญชี</span>'})</div>
   ${sched.length?`<table class="t" style="max-width:640px"><thead><tr><th>ปีงบ</th><th class="num">เดือน</th><th class="num">ค่าเสื่อมประจำปี</th><th class="num">ค่าเสื่อมสะสม</th><th class="num">มูลค่าสุทธิ</th></tr></thead><tbody>${sched.map(x=>`<tr${x.fy===fy?' style="font-weight:700"':''}><td>${x.fy}</td><td class="num">${x.months}</td><td class="num">${money(x.dep)}</td><td class="num">${money(x.acc)}</td><td class="num">${money(x.net)}</td></tr>`).join('')}</tbody></table>`:'<span class="small muted">ยังคำนวณไม่ได้ (ต้องมีวันที่ได้มา ราคา และอายุการใช้งาน)</span>'}
   <div class="sec">ประวัติการซ่อมบำรุง (รวม ${money(repairTotal(a))} บาท${C.totalCost(a)?` = ${(repairTotal(a)/C.totalCost(a)*100).toFixed(1)}% ของราคาทุน`:''})</div>
@@ -361,8 +363,13 @@ function openAsset(id){
       if(!confirm(`ลบรูปที่ ${s}?\n${ph.storage==='drive'?'ไฟล์ในไดรฟ์จะย้ายไปถังขยะ (กู้คืนได้ภายใน 30 วัน)':'ไฟล์ในระบบจะถูกลบ'}`)) return;
       try{ if(ph.storage==='drive') await driveCall({action:'trash',id:ph.fileId}); else if(ph.bucket==='ast-photo'){ const {error}=await APP.sb.storage.from('ast-photo').remove([ph.path]); if(error) throw error; }
         const cur=JSON.parse(JSON.stringify(ASSETS.get(id).data)); cur.photos=Object.assign({},cur.photos); delete cur.photos[s]; addHist(cur,'photo','ลบรูปที่ '+s); await saveAsset(id,cur); el.remove(); openAsset(id); toast('ลบรูปแล้ว'); }catch(e){ alert('ลบไม่สำเร็จ: '+(e.message||e)); } });
-    if($('#docIn',el)) $('#docIn',el).onchange=async()=>{ const f=$('#docIn',el).files[0]; if(!f) return; try{ await attachProcDoc([id],f,a); el.remove(); openAsset(id); }catch(e){ alert('แนบเอกสารไม่สำเร็จ: '+(e.message||e)); } };
+    if($('#docIn',el)) $('#docIn',el).onchange=async()=>{ const fs=[...$('#docIn',el).files]; if(!fs.length) return; const type=$('#docType',el).value; const err=[];
+      for(const f of fs){ try{ await attachProcDoc([id],f,ASSETS.get(id).data,type); }catch(e){ err.push(f.name+': '+(e.message||e)); } }
+      if(err.length) alert('แนบไม่สำเร็จ:\n'+err.join('\n')); el.remove(); openAsset(id); };
   } else $$('.phIn',el).forEach(i=>i.disabled=true);
+  const pend=[];
+  if(!id){ const drawPend=()=>{ $('#pendDocs',el).innerHTML=pend.map((p,i)=>`<div class="small">📎 ${E(p.file.name)} <span class="muted">${E(p.type)} · รอส่งเมื่อบันทึก</span> <button class="b sm" data-pdx="${i}">เอาออก</button></div>`).join(''); if($('#noDocs',el)) $('#noDocs',el).style.display=pend.length?'none':''; $$('[data-pdx]',el).forEach(b=>b.onclick=()=>{ pend.splice(+b.dataset.pdx,1); drawPend(); }); };
+    $('#docIn',el).onchange=()=>{ const type=$('#docType',el).value; for(const f of $('#docIn',el).files){ if(f.size>15*1024*1024){ alert(f.name+' ใหญ่เกิน 15 MB'); continue; } pend.push({file:f,type}); } $('#docIn',el).value=''; drawPend(); }; }
   $('#fSave',el).onclick=async()=>{
     const g=i=>$('#'+i,el).value.trim();
     const n=Object.assign({},a,{code:g('fCode'),name:g('fName'),cat:g('fCat'),brand:g('fBrand'),model:g('fModel'),serial:g('fSerial'),spec:g('fSpec'),qty:num(g('fQty'))||1,unit:g('fUnit'),
@@ -377,7 +384,10 @@ function openAsset(id){
     [['code','เลข'],['building','อาคาร'],['floor','ชั้น'],['room','ห้อง'],['owner','ผู้รับผิดชอบ'],['section','ส่วน/งาน'],['status','สถานะ'],['price','ราคา'],['acq','วันที่ได้มา'],['life','อายุ']].forEach(([k,t])=>{ if(id&&String(old[k]??'')!==String(n[k]??'')) ch.push(`${t}: ${old[k]??''} → ${n[k]??''}`); });
     if(!id) addHist(n,'create','ลงทะเบียนใหม่'); else if(ch.length) addHist(n,'edit',ch.join(' · '));
     $('#fSave',el).disabled=true;
-    try{ const row=await saveAsset(id,n); if(n.code&&n.code!==old.code) await bumpCounter(n.code); toast('บันทึกแล้ว'); el.remove(); if(APP.tab==='list'||APP.tab==='number') render(); if(!id) openAsset(row.id); }
+    try{ const row=await saveAsset(id,n); if(n.code&&n.code!==old.code) await bumpCounter(n.code); toast('บันทึกแล้ว');
+      if(!id&&pend.length){ const err=[]; for(const p of pend){ try{ await attachProcDoc([row.id],p.file,n,p.type); }catch(e){ err.push(p.file.name+': '+(e.message||e)); } }
+        if(err.length) alert('บันทึกครุภัณฑ์แล้ว แต่ส่งเอกสารไม่สำเร็จ '+err.length+' ไฟล์ (แนบใหม่ได้ในหน้าครุภัณฑ์):\n'+err.join('\n')); }
+      el.remove(); if(APP.tab==='list'||APP.tab==='number') render(); if(!id) openAsset(row.id); }
     catch(e){ $('#fSave',el).disabled=false; alert('บันทึกไม่สำเร็จ: '+(e.message||e)); }
   };
   if($('#fPrint',el)) $('#fPrint',el).onclick=()=>printMenu([id]);
@@ -440,13 +450,16 @@ async function photoURL(ph){ if(!ph) return null; const k=ph.path||ph.fileId; if
 async function showPhoto(ph,box){ try{ const u=await photoURL(ph); box.outerHTML=`<img class="photo" src="${E(u)}" alt="รูปครุภัณฑ์" id="${box.id}">`; }catch(e){ box.textContent='โหลดรูปไม่ได้'; } }
 async function openDriveFile(fileId,mime){ try{ toast('กำลังเปิดไฟล์…'); const j=await driveCall({action:'get',id:fileId}); const bin=atob(j.data); const u8=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
   const url=URL.createObjectURL(new Blob([u8],{type:j.mime||mime||'application/pdf'})); window.open(url,'_blank'); }catch(e){ alert('เปิดไฟล์ไม่ได้: '+e.message); } }
-async function attachProcDoc(ids,file,a){
-  const type=prompt('ประเภทเอกสาร (เช่น ใบสั่งซื้อ / ใบส่งของ / ใบตรวจรับ / ใบเสนอราคา)','ใบสั่งซื้อ'); if(type==null) return;
+const DOC_TYPES=['ใบสั่งซื้อ/สัญญา','ใบเสนอราคา','ใบส่งของ/ใบแจ้งหนี้','ใบตรวจรับพัสดุ','บันทึกขออนุมัติ/รายงานขอซื้อ','ใบสำคัญ/หลักฐานการจ่าย','เอกสารอื่น'];
+async function attachProcDoc(ids,file,a,type){
+  type=type||'เอกสารอื่น'; const ext=(file.name.split('.').pop()||'').toLowerCase();
+  const mime=file.type||({pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png'})[ext]||'';
+  if(!/^(application\/pdf|image\/jpeg|image\/png)$/.test(mime)) throw new Error('รับเฉพาะไฟล์ PDF/JPG/PNG');
   const fy=fyOf(a.acq)||curFY(); const po=a.poNo||'ไม่มีเลขที่ใบสั่ง';
   if(file.size>15*1024*1024) throw new Error('ไฟล์ใหญ่เกิน 15 MB');
   toast('กำลังส่งเอกสาร…',30000);
-  const j=await driveCall({action:'upload',kind:'doc',folder:['เอกสารจัดซื้อครุภัณฑ์','ปีงบ '+fy,safeName(po)],name:safeName(type+' '+(a.code||a.name))+'.'+(file.name.split('.').pop()||'pdf'),mime:file.type||'application/pdf',data:await blobToB64(file)});
-  const id=uid(); await saveKV('procdoc',id,{name:file.name,type,poNo:a.poNo||'',fy,fileId:j.id,mime:file.type,assetIds:ids,at:new Date().toISOString(),by:APP.me}); toast('แนบเอกสารแล้ว');
+  const j=await driveCall({action:'upload',kind:'doc',folder:['เอกสารจัดซื้อครุภัณฑ์','ปีงบ '+fy,safeName(po)],name:safeName(type.replace(/\//g,'-')+' '+(a.code||a.name)+' '+file.name.replace(/\.[^.]+$/,''))+'.'+(ext||'pdf'),mime,data:await blobToB64(file)});
+  const id=uid(); await saveKV('procdoc',id,{name:file.name,type,poNo:a.poNo||'',fy,fileId:j.id,mime,assetIds:ids,at:new Date().toISOString(),by:APP.me}); toast('แนบเอกสารแล้ว');
 }
 
 /* ---------- กำหนดเลข ---------- */
