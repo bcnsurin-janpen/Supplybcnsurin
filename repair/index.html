@@ -802,7 +802,7 @@ function parseLoc(t){
 }
 function floorOptions(){const n=FLOORS[$("[name=building]").value.trim()]||10;$("#dlFloors").innerHTML=Array.from({length:n},(_,i)=>`<option value="${i+1}">`).join("");}
 /* ===== ทะเบียนครุภัณฑ์ (เก็บในตาราง repair_ref ของฐานข้อมูล โหลดหลังเข้าสู่ระบบ) ===== */
-let _AS=null,_ASIX=null,_ASMAP=null;
+let _AS=null,_ASIX=null,_ASMAP=null,_ASPX=null;
 function AS(){if(!_AS)_AS={cats:[],rows:[],source:"-"};return _AS;}
 const AST_ST={broken:"ชำรุด",deteriorated:"เสื่อมสภาพ",unneeded:"หมดความจำเป็น",lost:"สูญหาย",notfound:"ไม่พบ",disposing:"รอจำหน่าย",disposed:"จำหน่ายแล้ว",transferred:"โอนออก"};
 function dispLabel(r){return r[11]==="ast"&&r[14]&&r[14]!=="use"?(AST_ST[r[14]]||r[14]):"แทงชำรุดแล้ว";}
@@ -815,11 +815,31 @@ function isoToBE(d){const p=pd(d);return p?`${p.d}/${p.m}/${p.y+543}`:"";}
 function beToIso(d){if(!d)return "";const[a,b,c]=String(d).split("/").map(Number);if(!a||!b||!c)return "";return `${c-543}-${String(b).padStart(2,"0")}-${String(a).padStart(2,"0")}`;}
 function customRow(c){return [c.code,c.name,c.brand||"",c.model||"",locText(c),c.price===""||c.price==null?"":c.price,isoToBE(c.acqDate),c.cat||"",c.note||"",c.disposed?1:0,"","custom",c.id,c.serial||""];}
 function ASR(){if(!_ASR)_ASR=AS().rows.concat((DB.customAssets||[]).map(customRow));return _ASR;}
-function asReset(){_ASR=_ASIX=_ASMAP=_ASLOC=null;}
+function asReset(){_ASR=_ASIX=_ASMAP=_ASLOC=_ASPX=null;}
 function catName(r){return typeof r[7]==="number"?(AS().cats[r[7]]||""):(r[7]||"");}
 const isCustom=r=>r[11]==="custom";
 function asIndex(){if(!_ASIX){_ASIX=ASR().map(r=>(r[0]+" "+normCode(r[0])+" "+(r[10]||r[1])+" "+r[2]+" "+r[3]+" "+r[4]+" "+glueLoc(r[4])).toLowerCase());}return _ASIX;}
 function asFind(code){if(!_ASMAP){_ASMAP=new Map();ASR().forEach(r=>{const k=String(r[0]).trim();if(!_ASMAP.has(k))_ASMAP.set(k,[]);_ASMAP.get(k).push(r);});}return _ASMAP.get(String(code||"").trim())||[];}
+/* จับคู่เลขครุภัณฑ์แบบยืดหยุ่น: เลขลำดับอยู่หน้า/หลัง ก่อน/หลังทับ มี/ไม่มี 0 นำหน้า วพ./วพบ. ปี 2 หรือ 4 หลัก */
+function asParse(c){
+  const s=String(c||"").toLowerCase().replace(/\s+/g," ").trim();if(!s)return null;
+  const yy=y=>y==null||y===""?null:(+y)%100;
+  if(/^\d+(\s|วพ)/.test(s)){const m=s.match(/^(\d+)\s*(?:วพบ?\.?\s*สร\.?)?\s*(\d{4})-(\d{1,3})-(\d{1,4})(?:\/(\d+))?$/);if(m)return {cat:+m[2]+"-"+(+m[3])+"-"+(+m[4]),seq:+m[1],yr:yy(m[5])};}
+  const t=s.replace(/วพบ?\.?\s*สร\.?/g,"").replace(/\s+/g,""),m=t.match(/^(\d{4})-(\d{1,3})-(\d{1,4})(?:-(\d+))?(?:\/(\d+))?$/);if(!m)return null;
+  const cat=+m[1]+"-"+(+m[2])+"-"+(+m[3]);
+  if(m[4])return {cat,seq:+m[4],yr:yy(m[5])};
+  if(m[5])return {cat,seq:+m[5],yr:null};
+  return null;
+}
+
+function asLoose(code){
+  const q=asParse(code);if(!q)return [];const c0=String(code||"").trim();
+  if(!_ASPX)_ASPX=ASR().map(r=>asParse(r[0]));
+  const rows=ASR(),out=[];
+  for(let i=0;i<rows.length&&out.length<10;i++){const p=_ASPX[i];if(p&&p.cat===q.cat&&p.seq===q.seq&&(p.yr==null||q.yr==null||p.yr===q.yr)&&String(rows[i][0]).trim()!==c0)out.push(rows[i]);}
+  return out;
+}
+let LOOSE_ROWS=[];
 function asMatch(terms,cap){const ix=asIndex(),out=[];for(let i=0;i<ix.length&&(!cap||out.length<cap);i++){if(terms.every(([t,n])=>ix[i].includes(t)||(n&&ix[i].includes(n))))out.push(i);}return out;}
 const asTerms=q=>glueLoc(q).toLowerCase().split(/\s+/).filter(Boolean).map(t=>[t,t.endsWith("|")?"":normCode(t)]);
 function asSearch(q,lim=40){
@@ -844,7 +864,10 @@ function showAssetInfo(){
     if(r[9])html+=`<br><span class="dispflag">⚠ ทะเบียนครุภัณฑ์บันทึกสถานะว่า ${esc(dispLabel(r))}</span>`;
     if(r[8])html+=`<br><span class="mute">หมายเหตุในทะเบียน: ${esc(r[8])}</span>`;
     const tot=h.cost;html+=`<br>ประวัติซ่อมในระบบนี้ (ไม่รวมเรื่องนี้): ${h.n} ครั้ง รวม ${money(tot)} บาท${price&&tot?` = <b class="${tot/price*100>=num(S().costPct)?"late":""}">${(tot/price*100).toFixed(0)}% ของราคา</b>`:""}`;
-  }else{html=`<span class="mute">ไม่พบเลขนี้ในทะเบียนครุภัณฑ์ (${esc(AS().source)}) · ตรวจเลขอีกครั้ง หรือเป็นครุภัณฑ์ที่ยังไม่ได้ลงทะเบียน</span>${h.n?`<br>ประวัติซ่อมในระบบนี้: ${h.n} ครั้ง รวม ${money(h.cost)} บาท`:""}`;}
+  }else{LOOSE_ROWS=asLoose(code);
+    html=LOOSE_ROWS.length?`<b>เลขที่พิมพ์ไม่ตรงทะเบียนพอดี</b> แต่ใกล้เคียงกับเลขในทะเบียน${LOOSE_ROWS.length>1?" "+LOOSE_ROWS.length+" รายการ (เลือกตัวที่ถูก)":""}:`+LOOSE_ROWS.map((r,i)=>`<div style="margin-top:6px"><button type="button" class="sm pri" data-loose="${i}">ใช้เลขนี้</button> <b>${esc(r[0])}</b> · ${esc(r[10]||r[1])}${num(r[5])?" · "+money(r[5])+" บาท":""}${r[6]?" · ได้มา "+ymd(r[6]):""}${r[4]?" · "+esc(r[4]):""}</div>`).join("")+`<div class="mute" style="margin-top:6px">ถ้าไม่ใช่${LOOSE_ROWS.length>1?"ทั้งหมด":""} ให้ตรวจเลขที่ตัวครุภัณฑ์อีกครั้ง หรือเป็นครุภัณฑ์ที่ยังไม่ได้ลงทะเบียน</div>`
+      :`<span class="mute">ไม่พบเลขนี้ในทะเบียนครุภัณฑ์ (${esc(AS().source)}) · ตรวจเลขอีกครั้ง หรือเป็นครุภัณฑ์ที่ยังไม่ได้ลงทะเบียน</span>`;
+    if(h.n)html+=`<br>ประวัติซ่อมในระบบนี้: ${h.n} ครั้ง รวม ${money(h.cost)} บาท`;}
   box.innerHTML=`<div class="hint" style="background:#f3f7f4;border-color:#cfe0d5">${html}</div>`;box.style.display="";
 }
 let sugIdx=-1,sugRows=[];
@@ -1108,6 +1131,10 @@ function rememberUnits(o){
 function saveForm(){
   const o=readForm(),err=validate(o);
   if(err.length){$("#frmErr").innerHTML=err.map(esc).join("<br>");$("#frmErr").style.display="block";$("#dlg .db").scrollTop=0;return false;}
+  const prevA=editing&&byId(editing)?(byId(editing).assetNo||"").trim():"";
+  if(o.itemType==="asset"&&o.assetNo&&o.assetNo!==prevA&&!asFind(o.assetNo).length){const L=asLoose(o.assetNo);
+    if(L.length===1){if(confirm(`เลขครุภัณฑ์ "${o.assetNo}" ไม่ตรงทะเบียนพอดี\nในทะเบียนมีเลขที่ใกล้เคียง: ${L[0][0]} (${L[0][10]||L[0][1]})\n\nกด OK เพื่อใช้เลขตามทะเบียน หรือ Cancel เพื่อบันทึกตามที่พิมพ์`)){o.assetNo=L[0][0];$("[name=assetNo]").value=o.assetNo;}}
+    else if(L.length>1){if(confirm(`เลขครุภัณฑ์ "${o.assetNo}" ไม่ตรงทะเบียนพอดี และใกล้เคียงกับ ${L.length} รายการ:\n`+L.map(r=>"- "+r[0]+" ("+(r[10]||r[1])+")").join("\n")+`\n\nกด OK เพื่อกลับไปเลือกเลขที่ถูก หรือ Cancel เพื่อบันทึกตามที่พิมพ์`)){showAssetInfo();$("[name=assetNo]").focus();return false;}}}
   const ord=[];
   if(o.memoDate&&o.techDate&&o.techDate<o.memoDate)ord.push("วันที่งานช่างรับ ก่อนวันที่ผู้ส่งซ่อม");
   if(o.techDate&&o.receiveDate&&o.receiveDate<o.techDate)ord.push("วันที่งานพัสดุรับ ก่อนวันที่งานช่างรับ");
@@ -1510,6 +1537,7 @@ function init(){
   const an=$("[name=assetNo]");
   an.addEventListener("input",()=>{renderSug();if(asFind(an.value).length||!an.value.trim())showAssetInfo();else $("#assetInfo").style.display="none";});
   an.addEventListener("blur",showAssetInfo);
+  $("#assetInfo").addEventListener("mousedown",e=>{const b=e.target.closest("[data-loose]");if(b){e.preventDefault();const r=LOOSE_ROWS[+b.dataset.loose];if(r){$("[name=assetNo]").value="";pickAsset(r);toast("ใช้เลขตามทะเบียน "+r[0]+" แล้ว");}}});
   an.addEventListener("focus",()=>{if(an.value.trim().length>=2&&!asFind(an.value).length)renderSug();});
   an.addEventListener("keydown",e=>{const box=$("#assetSug");if(box.style.display!=="block"||!sugRows.length)return;
     const its=$$("#assetSug .it");

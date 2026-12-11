@@ -884,7 +884,36 @@ function fillAssetDatalists(px) {
   if ($(F[2]) && q.length >= 2 && ASSETS) { var o = [], i; for (i = 0; i < ASSETS.length && o.length < 30; i++) { var a = ASSETS[i]; if (String(a[0]).toLowerCase().indexOf(q) >= 0 || String(a[1]).toLowerCase().indexOf(q) >= 0) o.push('<option value="' + attr(a[0]) + '">' + esc(a[1]) + "</option>"); } $(F[2]).innerHTML = o.join(""); }
   if ($(F[3]) && q2.length >= 2 && ASSETS) { var seen = {}, o2 = [], j; for (j = 0; j < ASSETS.length && o2.length < 30; j++) { var n = String(ASSETS[j][1]); if (n.toLowerCase().indexOf(q2) >= 0 && !seen[n]) { seen[n] = 1; o2.push('<option value="' + attr(n) + '">'); } } $(F[3]).innerHTML = o2.join(""); }
 }
-function onReqAssetInput(v, px) { var F = ASSET_FIELDS[px || "req"]; fillAssetDatalists(px); v = v.trim(); var w = $(px === "edit" ? "editAssetWarn" : "reqAssetWarn"); if (w) { w.textContent = ""; w.style.display = "none"; } if (!v || !ASSETS) return; var m = ASSETS.find(function (a) { return a[0] === v; }); if (m) { $(F[1]).value = m[1]; if (m[2] && !$(F[4]).value) $(F[5]).value = $(F[5]).value || m[2]; if (m.length === 4 && m[3] && w) { w.textContent = "⚠ ทะเบียนครุภัณฑ์บันทึกสถานะของเลขนี้ว่า \"" + m[3] + "\" — ตรวจเลขครุภัณฑ์อีกครั้ง ถ้าถูกต้องแจ้งซ่อมต่อได้ และแจ้งเจ้าหน้าที่พัสดุ"; w.style.display = ""; } } }
+/* จับคู่เลขครุภัณฑ์แบบยืดหยุ่น: เลขลำดับอยู่หน้า/หลัง ก่อน/หลังทับ มี/ไม่มี 0 นำหน้า วพ./วพบ. ปี 2 หรือ 4 หลัก */
+function assetParse(c) {
+  var s = String(c || "").toLowerCase().replace(/\s+/g, " ").trim(), m, t, cat; if (!s) return null;
+  function yy(y) { return y == null || y === "" ? null : (+y) % 100; }
+  if (/^\d+(\s|วพ)/.test(s)) { m = s.match(/^(\d+)\s*(?:วพบ?\.?\s*สร\.?)?\s*(\d{4})-(\d{1,3})-(\d{1,4})(?:\/(\d+))?$/); if (m) return { cat: +m[2] + "-" + (+m[3]) + "-" + (+m[4]), seq: +m[1], yr: yy(m[5]) }; }
+  t = s.replace(/วพบ?\.?\s*สร\.?/g, "").replace(/\s+/g, ""); m = t.match(/^(\d{4})-(\d{1,3})-(\d{1,4})(?:-(\d+))?(?:\/(\d+))?$/); if (!m) return null;
+  cat = +m[1] + "-" + (+m[2]) + "-" + (+m[3]);
+  if (m[4]) return { cat: cat, seq: +m[4], yr: yy(m[5]) };
+  if (m[5]) return { cat: cat, seq: +m[5], yr: null };
+  return null;
+}
+var ASSET_PX = null, ASSET_LOOSE = { req: [], edit: [] };
+function assetLoose(code) {
+  var q = assetParse(code), out = [], i, p, c0 = String(code || "").trim(); if (!q || !ASSETS) return out;
+  if (!ASSET_PX || ASSET_PX.length !== ASSETS.length) ASSET_PX = ASSETS.map(function (a) { return assetParse(a[0]); });
+  for (i = 0; i < ASSETS.length && out.length < 10; i++) { p = ASSET_PX[i]; if (p && p.cat === q.cat && p.seq === q.seq && (p.yr == null || q.yr == null || p.yr === q.yr) && String(ASSETS[i][0]).trim() !== c0) out.push(ASSETS[i]); }
+  return out;
+}
+function useLooseAsset(px, i) { var F = ASSET_FIELDS[px || "req"], a = ASSET_LOOSE[px || "req"][i]; if (!a) return; $(F[0]).value = a[0]; onReqAssetInput(a[0], px); showToast("ใช้เลขตามทะเบียน " + a[0] + " แล้ว"); }
+/* ก่อนส่ง: ถ้าเลขไม่ตรงทะเบียนพอดีแต่ใกล้เคียง ให้ยืนยัน · คืนค่า false = กลับไปแก้ */
+function confirmLooseAsset(px) {
+  var F = ASSET_FIELDS[px || "req"], el = $(F[0]), v = el ? el.value.trim() : "", L, msg;
+  if (!v || !ASSETS || ASSETS.some(function (a) { return a[0] === v; })) return true;
+  L = assetLoose(v); if (!L.length) return true;
+  if (L.length === 1) { if (confirm('เลขครุภัณฑ์ "' + v + '" ไม่ตรงทะเบียนพอดี\nในทะเบียนมีเลขที่ใกล้เคียง: ' + L[0][0] + " (" + L[0][1] + ")\n\nกด OK เพื่อใช้เลขตามทะเบียน หรือ Cancel เพื่อส่งตามที่พิมพ์")) { el.value = L[0][0]; onReqAssetInput(L[0][0], px); } return true; }
+  msg = 'เลขครุภัณฑ์ "' + v + '" ไม่ตรงทะเบียนพอดี และใกล้เคียงกับ ' + L.length + " รายการ:\n" + L.map(function (a) { return "- " + a[0] + " (" + a[1] + ")"; }).join("\n") + "\n\nกด OK เพื่อกลับไปเลือกเลขที่ถูก หรือ Cancel เพื่อส่งตามที่พิมพ์";
+  if (confirm(msg)) { onReqAssetInput(v, px); el.focus(); return false; }
+  return true;
+}
+function onReqAssetInput(v, px) { var F = ASSET_FIELDS[px || "req"]; fillAssetDatalists(px); v = v.trim(); var w = $(px === "edit" ? "editAssetWarn" : "reqAssetWarn"); if (w) { w.textContent = ""; w.style.display = "none"; } if (!v || !ASSETS) return; var m = ASSETS.find(function (a) { return a[0] === v; }); if (!m) { var L = assetLoose(v); ASSET_LOOSE[px || "req"] = L; if (L.length && w) { w.innerHTML = "<b>เลขที่พิมพ์ไม่ตรงทะเบียนพอดี</b> แต่ใกล้เคียงกับเลขในทะเบียน" + (L.length > 1 ? " " + L.length + " รายการ (เลือกตัวที่ถูก)" : "") + ":" + L.map(function (a, i) { return '<div style="margin-top:6px"><button type="button" class="btn btn-primary btn-sm" onclick="useLooseAsset(\'' + (px || "req") + "'," + i + ')">ใช้เลขนี้</button> <b>' + esc(a[0]) + "</b> · " + esc(a[1]) + (a[2] ? " · " + esc(a[2]) : "") + "</div>"; }).join("") + '<div style="margin-top:6px">ถ้าไม่ใช่ ให้ตรวจเลขที่ตัวครุภัณฑ์อีกครั้ง หรือส่งตามที่พิมพ์ได้</div>'; w.style.display = ""; } return; } if (m) { $(F[1]).value = m[1]; if (m[2] && !$(F[4]).value) $(F[5]).value = $(F[5]).value || m[2]; if (m.length === 4 && m[3] && w) { w.textContent = "⚠ ทะเบียนครุภัณฑ์บันทึกสถานะของเลขนี้ว่า \"" + m[3] + "\" — ตรวจเลขครุภัณฑ์อีกครั้ง ถ้าถูกต้องแจ้งซ่อมต่อได้ และแจ้งเจ้าหน้าที่พัสดุ"; w.style.display = ""; } } }
 function assetsHTML() {
   return '<div class="card"><h2>📄 ทะเบียนครุภัณฑ์</h2><p class="hint" id="assetHint">กำลังโหลดทะเบียนครุภัณฑ์...</p><input id="assetSearch" class="inp" placeholder="🔍 ค้นหาชื่อครุภัณฑ์ เลขครุภัณฑ์ หรือที่ตั้ง" oninput="ASSET_SHOWN=300;refreshAssetList()" style="margin-bottom:12px"><div id="assetListItems" class="center-col" style="max-height:560px"></div><div id="assetLoadMoreWrap" class="load-more-wrap"></div></div>';
 }
@@ -953,6 +982,7 @@ function bindRequesterForm() {
     var building = $("reqBuilding").value.trim(), floor = $("reqFloor").value.trim(), room = $("reqRoom").value.trim(), area = $("reqArea").value.trim();
     if (!building && !floor && !room && !area) { m.textContent = "กรุณากรอกสถานที่อย่างน้อย 1 ช่อง (อาคาร/ชั้น/ห้อง/บริเวณ)"; return; }
     if (!category) { m.textContent = "กรุณาระบุหมวดหมู่"; return; }
+    if (!confirmLooseAsset("req")) return;
     $("reqSubmit").disabled = true;
     try {
       var r = await rpc("fix_submit", { p: { requesterPhone: $("reqPhone").value.trim(), category: category, itemName: $("reqItem").value.trim(), quantity: $("reqQty").value, cause: $("reqCause").value.trim(), locationBuilding: building, locationFloor: floor, locationRoom: room, locationArea: area, assetNo: $("reqAsset").value.trim() } });
@@ -988,7 +1018,8 @@ function openEditRequestModal(id) {
     '<label class="field"><span class="lab">เหตุผลในการแก้ไข' + (needReason ? '<span class="req"> *</span>' : " (ถ้ามี)") + '</span><input type="text" id="editReason" class="inp" maxlength="1000"></label><div id="modalMsg" class="msg" role="alert"></div><button class="btn btn-primary btn-block" onclick="saveEditRequest(\'' + r.id + '\')">บันทึกการแก้ไข</button></div></div></div>';
 }
 async function saveEditRequest(id) {
-  var r = find(id); if (!r) return; var ph = $("editPhone").value.trim();
+  var r = find(id); if (!r) return;
+  if ($("editAsset") && $("editAsset").value.trim() !== (r.assetNo || "") && !confirmLooseAsset("edit")) return; var ph = $("editPhone").value.trim();
   var p = { category: $("editCategory").value, itemName: $("editItem").value.trim(), quantity: $("editQty").value, cause: $("editCause").value.trim(), locationBuilding: $("editBuilding").value, locationFloor: $("editFloor").value, locationRoom: $("editRoom").value.trim(), locationArea: $("editArea").value.trim(), assetNo: $("editAsset").value.trim() };
   if (ph) p.requesterPhone = ph;
   try { await rpc("fix_edit", { p_id: id, p: p, p_reason: $("editReason").value.trim() }); closeModal(); showToast("บันทึกการแก้ไขแล้ว"); await reload(); } catch (e) { $("modalMsg").textContent = errMsg(e); }
