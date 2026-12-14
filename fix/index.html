@@ -960,7 +960,7 @@ async function vehClose(id) {
 
 /* ---------- บันทึกข้อความ (PDF / Word) ---------- */
 function vmPlate(p) { p = String(p || "").trim(); if (!p) return ""; p = p.replace(/^([0-9]?[ก-ฮ]{1,3})[- ]+([0-9])/, "$1 $2"); return /สุรินทร์/.test(p) ? p : p + " สุรินทร์"; }
-var VM_UNIT = "งานบริหารและยุทธศาสตร์ หน่วยบริหารทั่วไป ส่วนยานพาหนะ", VM_PHONE = "5001";
+var VM_UNIT = "งานบริหารและยุทธศาสตร์ หน่วยบริหารทั่วไป ส่วนยานพาหนะ", VM_PHONE = "4001";
 function thd(s) { return String(s == null ? "" : s).replace(/[0-9]/g, function (d) { return "๐๑๒๓๔๕๖๗๘๙"[d]; }); }
 function vmData() {
   var r = VM.r, x = r.vehicle || {}, o = x.opinion || {}, mm = VM.v, sg = pfSigners(), moto = vehIsMoto(r.assetNo);
@@ -977,7 +977,7 @@ function vmData() {
 }
 async function openVehMemo(id) {
   var r = find(id); if (!r) return; var x = r.vehicle || {}, mm = x.memo || {}, now = new Date();
-  VM = { id: id, r: r, v: { docNo: mm.docNo || "", docDate: "", unit: (mm.unit && mm.unit !== "หน่วยบริหารทั่วไป ส่วนยานพาหนะ") ? mm.unit : VM_UNIT, phone: (mm.phone && mm.phone !== "0-4451-4422 ต่อ 5001") ? mm.phone : VM_PHONE, driverPos: mm.driverPos || "" } };
+  VM = { id: id, r: r, v: { docNo: mm.docNo || "", docDate: "", unit: (mm.unit && mm.unit !== "หน่วยบริหารทั่วไป ส่วนยานพาหนะ") ? mm.unit : VM_UNIT, phone: (mm.phone && mm.phone !== "0-4451-4422 ต่อ 5001" && mm.phone !== "5001") ? mm.phone : VM_PHONE, driverPos: mm.driverPos || "" } };
   var f = function (k, lab, w) { return '<label class="field" style="grid-column:span ' + (w || 1) + '"><span class="lab">' + lab + '</span><input class="inp" data-vm="' + k + '" maxlength="200" value="' + attr(VM.v[k]) + '"></label>'; };
   $("modalRoot").innerHTML = '<div class="modal-overlay"><div class="modal-box" style="max-width:980px"><div class="modal-head"><h3>🖨️ บันทึกข้อความขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ — ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
     '<p class="hint">ข้อมูลรถ เลขไมล์ รายการที่ขอ และความเห็นงานยานพาหนะ ดึงจากระบบ • ชื่อผู้ลงนามช่องหน่วยบริหารทั่วไป รองผู้อำนวยการ และผู้อำนวยการ ตั้งที่ ผู้ดูแลระบบ > ผู้ลงนามในใบส่งซ่อม • ตัวเลขในบันทึกเป็นเลขไทยตามแบบหนังสือราชการ</p>' +
