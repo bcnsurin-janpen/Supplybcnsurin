@@ -992,7 +992,7 @@ var VM_PT = 15 * PF_SCALE;
 var VM_CSS = PF_DIGITS + ".vm-page{width:210mm;min-height:297mm;box-sizing:border-box;padding:12mm 20mm 8mm 30mm;background:#fff;color:#000;font-family:'pfsarabun','TH SarabunPSK','TH Sarabun New',Tahoma,sans-serif;font-size:" + VM_PT.toFixed(2) + "pt;line-height:1.5}" +
   ".vm-page p{margin:0}.vm-head{display:flex;align-items:flex-end;margin-bottom:2mm}.vm-head img{width:15mm;height:auto}.vm-head h1{flex:1;text-align:center;font-size:" + (29 * PF_SCALE).toFixed(2) + "pt;margin:0 15mm 0 0;font-weight:bold}" +
   ".vm-b{font-weight:bold}.vm-big{font-size:" + (20 * PF_SCALE).toFixed(2) + "pt;font-weight:bold}.vm-u{border-bottom:1px dotted #000;display:inline-block;min-width:20mm;padding:0 1.5mm;line-height:1.15}.vm-in{padding-left:15mm}.vm-in2{padding-left:30mm}" +
-  ".vm-box{display:inline-block;width:1.1em;text-align:center}.vm-sign{margin:5mm 0 0 70mm;text-align:center;width:75mm}.vm-two{display:flex;gap:6mm;margin-top:3mm}.vm-two>div{flex:1 1 0}.vm-two>div+div{flex:1.35 1 0}.vm-two .vm-b{white-space:nowrap}.vm-c{text-align:center}.vm-sp{height:2.5mm}.vm-stamp{height:24mm}.vm-signsp{height:13mm}.vm-opl{display:inline-block;width:47mm}.vm-opm{display:inline-block;margin-left:2mm;padding-right:1mm}.vm-l{display:flex;align-items:baseline;white-space:nowrap}.vm-l>.vm-f{flex:1 1 auto;min-width:6mm;white-space:normal}";
+  ".vm-box{display:inline-block;width:1.1em;text-align:center}.vm-sign{margin:5mm 0 0 70mm;text-align:center;width:75mm}.vm-two{display:flex;gap:6mm;margin-top:9mm}.vm-two>div{flex:1 1 0}.vm-two>div+div{flex:1.35 1 0}.vm-two .vm-b{white-space:nowrap}.vm-c{text-align:center}.vm-sp{height:2.5mm}.vm-stamp{height:24mm}.vm-signsp{height:13mm}.vm-opl{display:inline-block;width:47mm}.vm-opm{display:inline-block;margin-left:2mm;padding-right:1mm}.vm-l{display:flex;align-items:baseline;white-space:nowrap}.vm-l>.vm-f{flex:1 1 auto;min-width:6mm;white-space:normal}";
 var VM_DATE_X = 77, VM_DATE_TW = 4394;
 function vmF(t) { return '<span class="vm-u vm-f">' + esc(thd(t || "")) + "</span>"; }
 function vmBox(on) { return '<span class="vm-box">' + (on ? "☑" : "☐") + "</span>"; }
@@ -1042,7 +1042,7 @@ function vmWordXml() {
   var UT = '<w:r><w:rPr><w:u w:val="dotted"/></w:rPr><w:tab/></w:r>', RE = 9071;
   var uf = function (t) { return (t ? run(" " + t + " ", { u: true }) : "") + UT; };
   var box = function (on) { return '<w:r><w:rPr><w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol"/></w:rPr><w:t>' + (on ? "☑" : "☐") + "</w:t></w:r>" + run(" "); };
-  var P = function (runs, o) { o = o || {}; var tb = (o.tabs || []).map(function (t) { return '<w:tab w:val="left" w:pos="' + t + '"/>'; }).concat((o.rt || []).map(function (t) { return '<w:tab w:val="right" w:pos="' + t + '"/>'; })); return "<w:p><w:pPr>" + (tb.length ? "<w:tabs>" + tb.join("") + "</w:tabs>" : "") + '<w:spacing w:before="' + (o.before || 0) + '" w:after="0" w:line="' + (o.auto ? '240" w:lineRule="auto"' : '360" w:lineRule="exact"') + '/>' + (o.ind || o.first ? "<w:ind" + (o.ind ? ' w:left="' + o.ind + '"' : "") + (o.first ? ' w:firstLine="' + o.first + '"' : "") + "/>" : "") + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>"; };
+  var P = function (runs, o) { o = o || {}; var tb = (o.tabs || []).map(function (t) { return [t, "left"]; }).concat((o.rt || []).map(function (t) { return [t, "right"]; })).sort(function (a, b) { return a[0] - b[0]; }).map(function (t) { return '<w:tab w:val="' + t[1] + '" w:pos="' + t[0] + '"/>'; }); return "<w:p><w:pPr>" + (tb.length ? "<w:tabs>" + tb.join("") + "</w:tabs>" : "") + '<w:spacing w:before="' + (o.before || 0) + '" w:after="0" w:line="' + (o.auto ? '240" w:lineRule="auto"' : '360" w:lineRule="exact"') + '/>' + (o.ind || o.first ? "<w:ind" + (o.ind ? ' w:left="' + o.ind + '"' : "") + (o.first ? ' w:firstLine="' + o.first + '"' : "") + "/>" : "") + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>"; };
   var op = function (e, t) { return P(box(e.on) + run(t + (t === "อื่น ๆ" ? " " : "")) + (t === "อื่น ๆ" ? u(e.label, 16) : "") + TAB + run("เมื่อวันที่ ") + u(e.date, 14) + TAB + run("เป็นเงิน ") + uf(e.amount) + run(" บาท"), { ind: 851, tabs: [3550, 6237], rt: [RE] }); };
   var sign = function (name, pos, pre) { return P(run("ลงชื่อ") + u("", 34), { ind: 4253, before: 200 }) + P(run("(") + (name ? run(name) : u("", 36)) + run(")"), { ind: 4536 }) + (pre ? P(run(pre) + (pos ? run(pos) : u("", 34)), { ind: 4253 }) : pos ? P(run(pos), { ind: 4536 }) : ""); };
   var cell = function (w, inner) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr>' + inner + "</w:tc>"; };
@@ -1053,7 +1053,7 @@ function vmWordXml() {
   var TAB = "<w:r><w:tab/></w:r>";
   var body = P(img + TAB + run("บันทึกข้อความ", { b: true, sz: 58 }), { tabs: [2900], auto: true }) +
     P(run("ส่วนราชการ", { b: true, sz: 40 }) + run("  ") + u(d.unit, 1) + run(" โทรศัพท์ ") + uf(d.phone), { rt: [RE] }) +
-    P(run("ที่", { b: true, sz: 40 }) + run("  ") + uf("สร 1103.25/" + d.docNo) + TAB + run("วันที่", { b: true, sz: 40 }) + run("  ") + uf(d.docDate), { tabs: [VM_DATE_TW], rt: [VM_DATE_TW - 120, RE] }) +
+    P(run("ที่", { b: true, sz: 40 }) + run("  ") + uf("สร 1103.25/" + d.docNo) + TAB + run("วันที่", { b: true, sz: 40 }) + run("  ") + uf(d.docDate), { tabs: [VM_DATE_TW - 120, VM_DATE_TW], rt: [RE] }) +
     P(run("เรื่อง", { b: true, sz: 40 }) + run("  ") + uf("ขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ"), { rt: [RE] }) +
     P(run("เรียน  ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์ (ผ่าน" + d.deputyPos + ")"), { before: 120 }) +
     P(run("ด้วยข้าพเจ้า ") + u(d.name, 30) + run(" ตำแหน่ง ") + uf(d.pos), { first: 851, before: 120, rt: [RE] }) +
@@ -1065,7 +1065,7 @@ function vmWordXml() {
     P(run("จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติตรวจเช็คสภาพและซ่อมบำรุง"), { ind: 1701, before: 120 }) +
     sign(d.name, d.pos) +
     P(run("ความเห็นของงานยานพาหนะ", { b: true }), { before: 120 }) + op(d.lastCheck, "ตรวจเช็คสภาพครั้งก่อน") + op(d.lastRepair, "ซ่อมบำรุงครั้งก่อน") + op(d.other, "อื่น ๆ") +
-    sign(d.opBy, d.opPos, "ตำแหน่ง ") +
+    sign(d.opBy, d.opPos, "ตำแหน่ง ") + P("") +
     '<w:tbl><w:tblPr><w:tblW w:w="9071" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="3855"/><w:gridCol w:w="5216"/></w:tblGrid><w:tr>' +
     cell(3855, col("ความเห็นหน่วยบริหารทั่วไป", 3855, d.headName, d.headPos)) + cell(5216, col("ความเห็น" + d.deputyPos, 5216, d.deputyName, d.deputyPos)) + "</w:tr></w:tbl>" +
     P("") + P(box(false) + run("อนุมัติให้ดำเนินการได้"), { ind: 3119, before: 120 }) + nmW(d.directorName, d.directorPos);
