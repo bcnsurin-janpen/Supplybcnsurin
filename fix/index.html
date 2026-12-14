@@ -827,7 +827,7 @@ function vehLastHTML(v, small) {
 function vehRequestText(x) {
   var a = [];
   if (x.checkKm) a.push("เช็คระยะที่ " + vNum(x.checkKm) + " กม.");
-  if (x.rotate) a.push("สลับยาง"); if (x.align) a.push("ตั้งศูนย์ถ่วงล้อ");
+  if (x.align) a.push("ตั้งศูนย์ถ่วงล้อ"); if (x.rotate) a.push("สลับยาง");
   if (x.repair) a.push("ซ่อมบำรุง/อื่น ๆ" + (x.reason ? " เนื่องจาก " + x.reason : ""));
   return a.join(" · ");
 }
@@ -851,8 +851,8 @@ function vehFormHTML() {
     '<label class="field"><span class="lab">เลขไมล์ขณะนี้<span class="req"> *</span></span><input id="vehMileage" class="inp" inputmode="numeric" maxlength="12" placeholder="เช่น 242,909"></label></div>' +
     '<div class="lab" style="font-size:13px;margin:2px 0 6px">ขออนุมัติ (เลือกอย่างน้อย 1 ข้อ)<span class="req"> *</span></div>' +
     '<label style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><input type="checkbox" id="vehCk" onchange="$(\'vehCkKm\').disabled=!this.checked"> เข้าตรวจเช็คสภาพและซ่อมบำรุงตามระยะทางที่ <input id="vehCkKm" class="inp" style="width:130px" inputmode="numeric" maxlength="12" disabled placeholder="กิโลเมตร"> กม.</label>' +
-    '<label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="vehRot"> สลับยาง</label>' +
     '<label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="vehAln"> เช็คสภาพตั้งศูนย์ถ่วงล้อ</label>' +
+    '<label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="vehRot"> สลับยาง</label>' +
     '<label style="display:flex;gap:6px;align-items:center;margin-bottom:4px"><input type="checkbox" id="vehRep" onchange="$(\'vehReason\').disabled=!this.checked"> ซ่อมบำรุง/อื่น ๆ เนื่องจาก</label>' +
     '<textarea id="vehReason" class="inp" rows="2" maxlength="1000" disabled placeholder="เช่น กรองอากาศแอร์ไม่สะอาด เปลี่ยนน้ำมันเครื่อง"></textarea>' +
     '<p class="hint" style="margin-top:6px">เมื่อส่งแล้ว งานยานพาหนะจะใส่ความเห็น (ตรวจเช็ค/ซ่อมครั้งก่อน) และพิมพ์บันทึกข้อความเสนออนุมัติ</p></div>';
@@ -959,26 +959,29 @@ async function vehClose(id) {
 }
 
 /* ---------- บันทึกข้อความ (PDF / Word) ---------- */
+function vmPlate(p) { p = String(p || "").trim(); if (!p) return ""; p = p.replace(/^([0-9]?[ก-ฮ]{1,3})[- ]+([0-9])/, "$1 $2"); return /สุรินทร์/.test(p) ? p : p + " สุรินทร์"; }
+var VM_UNIT = "งานบริหารและยุทธศาสตร์ หน่วยบริหารทั่วไป ส่วนยานพาหนะ", VM_PHONE = "5001";
 function thd(s) { return String(s == null ? "" : s).replace(/[0-9]/g, function (d) { return "๐๑๒๓๔๕๖๗๘๙"[d]; }); }
 function vmData() {
   var r = VM.r, x = r.vehicle || {}, o = x.opinion || {}, mm = VM.v, sg = pfSigners(), moto = vehIsMoto(r.assetNo);
-  var e = function (k) { var y = o[k] || {}; return { on: !!y.on, date: y.date ? vDate(y.date, true) : "", amount: vMoney(y.amount), label: y.label || "" }; };
+  var au = x.auto || {}, hasOp = !!(o.at || o.by || o.lastCheck || o.lastRepair);
+  var e = function (k) { var y = hasOp ? (o[k] || {}) : (au[k] ? { on: true, date: au[k].date, amount: au[k].amount } : {}); return { on: !!y.on, date: y.date ? vDate(y.date) : "", amount: y.amount != null && y.amount !== "" ? vMoney(y.amount) : "", label: y.label || "" }; };
   return {
-    unit: mm.unit, phone: mm.phone, docNo: mm.docNo, docDate: mm.docDate,
+    unit: mm.unit, phone: mm.phone, docNo: mm.docNo, docDate: "",
     name: r.requesterName || "", pos: mm.driverPos || r.requesterPosition || "", vtype: moto ? "รถจักรยานยนต์ราชการ" : "รถยนต์ราชการ",
-    plate: x.plate || x.name || "", mileage: vNum(x.mileage), ck: !!x.checkKm, ckKm: vNum(x.checkKm), rot: !!x.rotate, aln: !!x.align, rep: !!x.repair, reason: x.reason || "",
+    plate: vmPlate(x.plate) || x.name || "", mileage: vNum(x.mileage), ck: !!x.checkKm, ckKm: vNum(x.checkKm), rot: !!x.rotate, aln: !!x.align, rep: !!x.repair, reason: x.reason || "",
     lastCheck: e("lastCheck"), lastRepair: e("lastRepair"), other: e("other"), opBy: o.by || "", opPos: o.pos || "",
     headName: sg.headName, headPos: sg.headPos1, deputyName: sg.deputyName, deputyPos: sg.deputyPos,
-    directorName: sg.directorName, directorPos: sg.directorPos || "ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์"
+    directorName: sg.directorName || "ผู้ช่วยศาสตราจารย์ผกาทิพย์  สิงห์คำ", directorPos: sg.directorPos || "ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์"
   };
 }
 async function openVehMemo(id) {
   var r = find(id); if (!r) return; var x = r.vehicle || {}, mm = x.memo || {}, now = new Date();
-  VM = { id: id, r: r, v: { docNo: mm.docNo || "", docDate: mm.docDate || (now.getDate() + " " + TH_M_SHORT[now.getMonth()] + " " + (now.getFullYear() + 543)), unit: mm.unit || "หน่วยบริหารทั่วไป ส่วนยานพาหนะ", phone: mm.phone || "0-4451-4422 ต่อ 5001", driverPos: mm.driverPos || "" } };
+  VM = { id: id, r: r, v: { docNo: mm.docNo || "", docDate: "", unit: (mm.unit && mm.unit !== "หน่วยบริหารทั่วไป ส่วนยานพาหนะ") ? mm.unit : VM_UNIT, phone: (mm.phone && mm.phone !== "0-4451-4422 ต่อ 5001") ? mm.phone : VM_PHONE, driverPos: mm.driverPos || "" } };
   var f = function (k, lab, w) { return '<label class="field" style="grid-column:span ' + (w || 1) + '"><span class="lab">' + lab + '</span><input class="inp" data-vm="' + k + '" maxlength="200" value="' + attr(VM.v[k]) + '"></label>'; };
   $("modalRoot").innerHTML = '<div class="modal-overlay"><div class="modal-box" style="max-width:980px"><div class="modal-head"><h3>🖨️ บันทึกข้อความขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ — ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
     '<p class="hint">ข้อมูลรถ เลขไมล์ รายการที่ขอ และความเห็นงานยานพาหนะ ดึงจากระบบ • ชื่อผู้ลงนามช่องหน่วยบริหารทั่วไป รองผู้อำนวยการ และผู้อำนวยการ ตั้งที่ ผู้ดูแลระบบ > ผู้ลงนามในใบส่งซ่อม • ตัวเลขในบันทึกเป็นเลขไทยตามแบบหนังสือราชการ</p>' +
-    '<div class="grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">' + f("unit", "ส่วนราชการ", 2) + f("phone", "โทรศัพท์", 2) + f("docNo", "ที่ สร 1103.25/ (เลขที่)", 1) + f("docDate", "วันที่", 1) + f("driverPos", "ตำแหน่งผู้ขอ (เว้นว่าง = ตามระบบ)", 2) + "</div>" +
+    '<div class="grid" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">' + f("unit", "ส่วนราชการ", 2) + f("phone", "โทรศัพท์ (เบอร์ภายใน)", 2) + f("docNo", "ที่ สร 1103.25/ (เลขที่)", 2) + f("driverPos", "ตำแหน่งผู้ขอ (เว้นว่าง = ตามระบบ)", 2) + "</div>" +
     '<div id="vmMsg" class="msg" role="status"></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn btn-primary" onclick="vmSave()">💾 บันทึก</button><button class="btn" onclick="vmPrint()">🖨️ พิมพ์ / บันทึกเป็น PDF</button><button class="btn" onclick="vmWord()">📄 ดาวน์โหลด Word</button></div>' +
     '<div style="border:1px solid #ddd;border-radius:8px;overflow:auto;max-height:560px;background:#f4f4f4;padding:10px"><div id="vmPreview" style="background:#fff;width:210mm;margin:0 auto;box-shadow:0 1px 4px rgba(0,0,0,.15)"></div></div></div></div></div>';
   Array.prototype.forEach.call(document.querySelectorAll("[data-vm]"), function (el) { el.addEventListener("input", function () { VM.v[el.getAttribute("data-vm")] = el.value; vmRender(); }); });
@@ -989,30 +992,33 @@ var VM_PT = 15 * PF_SCALE;
 var VM_CSS = PF_DIGITS + ".vm-page{width:210mm;min-height:297mm;box-sizing:border-box;padding:12mm 20mm 8mm 30mm;background:#fff;color:#000;font-family:'pfsarabun','TH SarabunPSK','TH Sarabun New',Tahoma,sans-serif;font-size:" + VM_PT.toFixed(2) + "pt;line-height:1.5}" +
   ".vm-page p{margin:0}.vm-head{display:flex;align-items:flex-end;margin-bottom:2mm}.vm-head img{width:15mm;height:auto}.vm-head h1{flex:1;text-align:center;font-size:" + (29 * PF_SCALE).toFixed(2) + "pt;margin:0 15mm 0 0;font-weight:bold}" +
   ".vm-b{font-weight:bold}.vm-big{font-size:" + (20 * PF_SCALE).toFixed(2) + "pt;font-weight:bold}.vm-u{border-bottom:1px dotted #000;display:inline-block;min-width:20mm;padding:0 1.5mm;line-height:1.15}.vm-in{padding-left:15mm}.vm-in2{padding-left:30mm}" +
-  ".vm-box{display:inline-block;width:1.1em;text-align:center}.vm-sign{margin:5mm 0 0 70mm;text-align:center;width:75mm}.vm-two{display:flex;gap:6mm;margin-top:3mm}.vm-two>div{flex:1}.vm-c{text-align:center}.vm-sp{height:2.5mm}";
+  ".vm-box{display:inline-block;width:1.1em;text-align:center}.vm-sign{margin:5mm 0 0 70mm;text-align:center;width:75mm}.vm-two{display:flex;gap:6mm;margin-top:3mm}.vm-two>div{flex:1 1 0}.vm-two>div+div{flex:1.35 1 0}.vm-two .vm-b{white-space:nowrap}.vm-c{text-align:center}.vm-sp{height:2.5mm}.vm-stamp{height:24mm}.vm-signsp{height:13mm}.vm-opl{display:inline-block;width:47mm}.vm-opm{display:inline-block;margin-left:2mm;padding-right:1mm}.vm-l{display:flex;align-items:baseline;white-space:nowrap}.vm-l>.vm-f{flex:1 1 auto;min-width:6mm;white-space:normal}";
+var VM_DATE_X = 77, VM_DATE_TW = 4394;
+function vmF(t) { return '<span class="vm-u vm-f">' + esc(thd(t || "")) + "</span>"; }
 function vmBox(on) { return '<span class="vm-box">' + (on ? "☑" : "☐") + "</span>"; }
 function vmU(t, mm) { return '<span class="vm-u" style="min-width:' + (mm || 20) + 'mm">' + esc(thd(t || "")) + "</span>"; }
 function vmHTML() {
-  var d = vmData(), op = function (e, t) { return '<p class="vm-in">' + vmBox(e.on) + " " + t + (e.label ? " " + esc(thd(e.label)) : "") + " เมื่อวันที่ " + vmU(e.date, 34) + " เป็นเงิน " + vmU(e.amount, 22) + " บาท</p>"; };
-  var sign = function (name, pos, extra) { return '<div class="vm-sign"><p>ลงชื่อ' + vmU("", 48) + "</p><p>(" + (name ? esc(thd(name)) : vmU("", 45)) + ")</p>" + (pos ? "<p>" + (extra || "") + esc(thd(pos)) + "</p>" : "") + "</div>"; };
-  var two = function (title, name, pos) { return '<div><p class="vm-b">' + esc(title) + "</p><p>" + vmBox(false) + " เห็นควรอนุมัติ</p><p>" + vmBox(false) + " " + vmU("", 55) + '</p><div style="height:6mm"></div><p class="vm-c">' + vmU("", 50) + '</p><p class="vm-c">(' + (name ? esc(thd(name)) : vmU("", 45)) + ')</p><p class="vm-c">' + esc(thd(pos || "")) + "</p></div>"; };
+  var d = vmData(), op = function (e, t) { return '<p class="vm-in vm-op vm-l"><span class="vm-opl">' + vmBox(e.on) + " " + t + (t === "อื่น ๆ" ? " " + vmU(e.label, 20) : "") + '</span>เมื่อวันที่ ' + vmU(e.date, 33) + '<span class="vm-opm">เป็นเงิน</span>' + vmF(e.amount) + "&nbsp;บาท</p>"; };
+  var sign = function (name, pos, extra) { return '<div class="vm-sign"><p>ลงชื่อ' + vmU("", 48) + "</p><p>(" + (name ? esc(thd(name)) : vmU("", 45)) + ")</p>" + (extra ? "<p>" + extra + (pos ? esc(thd(pos)) : vmU("", 45)) + "</p>" : pos ? "<p>" + esc(thd(pos)) + "</p>" : "") + "</div>"; };
+  var nm = function (name, pos) { return '<div class="vm-signsp"></div><p class="vm-c">(' + (name ? esc(thd(name)) : vmU("", 45)) + ')</p><p class="vm-c">' + esc(thd(pos || "")) + "</p>"; };
+  var two = function (title, name, pos) { return '<div><p class="vm-b">' + esc(title) + "</p><p>" + vmBox(false) + " เห็นควรอนุมัติ</p><p class=\"vm-l\">" + vmBox(false) + "&nbsp;" + vmF("") + "</p>" + nm(name, pos) + "</div>"; };
   return '<div class="vm-page"><div class="vm-head"><img src="garuda.png?v=12" alt=""><h1>บันทึกข้อความ</h1></div>' +
-    '<p><span class="vm-big">ส่วนราชการ</span>&nbsp; ' + vmU(d.unit, 52) + " โทรศัพท์ " + vmU(d.phone, 30) + "</p>" +
-    '<p style="display:flex"><span style="flex:1"><span class="vm-big">ที่</span>&nbsp; ' + vmU("สร 1103.25/" + d.docNo, 45) + '</span><span style="flex:1"><span class="vm-big">วันที่</span>&nbsp; ' + vmU(d.docDate, 42) + "</span></p>" +
-    '<p><span class="vm-big">เรื่อง</span>&nbsp; ขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ</p><div class="vm-sp"></div>' +
+    '<p class="vm-l"><span class="vm-big">ส่วนราชการ</span>&nbsp; ' + vmU(d.unit, 20) + "&nbsp;โทรศัพท์&nbsp;" + vmF(d.phone) + "</p>" +
+    '<p class="vm-l"><span class="vm-l" style="width:' + (VM_DATE_X - 2) + 'mm;flex:none;margin-right:2mm"><span class="vm-big">ที่</span>&nbsp; ' + vmF("สร 1103.25/" + d.docNo) + '</span><span class="vm-big">วันที่</span>&nbsp; ' + vmF(d.docDate) + "</p>" +
+    '<p class="vm-l"><span class="vm-big">เรื่อง</span>&nbsp; ' + vmF("ขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ") + '</p><div class="vm-sp"></div>' +
     "<p>เรียน&nbsp; ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์ (ผ่าน" + esc(thd(d.deputyPos)) + ")</p><div class=\"vm-sp\"></div>" +
-    '<p class="vm-in">ด้วยข้าพเจ้า ' + vmU(d.name, 50) + " ตำแหน่ง " + vmU(d.pos, 40) + "</p>" +
-    "<p>มีความจำเป็นต้องนำ" + d.vtype + " หมายเลขทะเบียน " + vmU(d.plate, 45) + "</p>" +
-    "<p>ขณะนี้รถวิ่งถึงเข็มไมล์ที่ " + vmU(d.mileage, 40) + "</p>" +
-    '<p class="vm-in">' + vmBox(d.ck) + " เข้าตรวจเช็คสภาพและซ่อมบำรุงตามระยะทางที่ " + vmU(d.ckKm, 35) + " กิโลเมตร</p>" +
-    '<p class="vm-in">' + vmBox(d.rot) + ' สลับยาง<span style="display:inline-block;width:20mm"></span>' + vmBox(d.aln) + " เช็คสภาพตั้งศูนย์ถ่วงล้อ</p>" +
-    '<p class="vm-in">' + vmBox(d.rep) + " ซ่อมบำรุง/อื่น ๆ เนื่องจาก " + vmU(d.reason, 60) + "</p>" +
+    '<p class="vm-in vm-l">ด้วยข้าพเจ้า&nbsp;' + vmU(d.name, 50) + "&nbsp;ตำแหน่ง&nbsp;" + vmF(d.pos) + "</p>" +
+    "<p class=\"vm-l\">มีความจำเป็นต้องนำ" + d.vtype + " หมายเลขทะเบียน&nbsp;" + vmF(d.plate) + "</p>" +
+    "<p class=\"vm-l\">ขณะนี้รถวิ่งถึงเข็มไมล์ที่&nbsp;" + vmF(d.mileage) + "</p>" +
+    '<p class="vm-in vm-l">' + vmBox(d.ck) + "&nbsp;เข้าตรวจเช็คสภาพและซ่อมบำรุงตามระยะทางที่&nbsp;" + vmF(d.ckKm) + "&nbsp;กิโลเมตร</p>" +
+    '<p class="vm-in">' + vmBox(d.aln) + " เช็คสภาพตั้งศูนย์ถ่วงล้อ</p>" + '<p class="vm-in">' + vmBox(d.rot) + " สลับยาง</p>" +
+    '<p class="vm-in vm-l">' + vmBox(d.rep) + "&nbsp;ซ่อมบำรุง/อื่น ๆ เนื่องจาก&nbsp;" + vmF(d.reason) + "</p>" +
     '<div class="vm-sp"></div><p class="vm-in2">จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติตรวจเช็คสภาพและซ่อมบำรุง</p><div class="vm-sp"></div>' +
     sign(d.name, d.pos) +
     '<p class="vm-b" style="margin-top:2mm">ความเห็นของงานยานพาหนะ</p>' + op(d.lastCheck, "ตรวจเช็คสภาพครั้งก่อน") + op(d.lastRepair, "ซ่อมบำรุงครั้งก่อน") + op(d.other, "อื่น ๆ") +
     sign(d.opBy, d.opPos, "ตำแหน่ง ") +
     '<div class="vm-two">' + two("ความเห็นหน่วยบริหารทั่วไป", d.headName, d.headPos) + two("ความเห็น" + d.deputyPos, d.deputyName, d.deputyPos) + "</div>" +
-    '<div style="margin-top:3mm;margin-left:45mm;width:85mm" class="vm-c"><p style="text-align:left">' + vmBox(false) + " อนุมัติให้ดำเนินการได้</p><div style=\"height:6mm\"></div><p>" + vmU("", 50) + "</p><p>(" + (d.directorName ? esc(thd(d.directorName)) : vmU("", 45)) + ")</p><p>" + esc(thd(d.directorPos)) + "</p></div></div>";
+    '<div style="margin:3mm auto 0;width:110mm"><p>&nbsp;</p><p style="padding-left:20mm">' + vmBox(false) + ' อนุมัติให้ดำเนินการได้</p>' + nm(d.directorName, d.directorPos) + "</div></div>";
 }
 function vmRender() {
   var p = $("vmPreview"); if (!p) return;
@@ -1033,33 +1039,36 @@ function vmWordXml() {
   var d = vmData(), X = function (t) { return pfXml(thd(t || "")); };
   var run = function (t, o) { o = o || {}; return "<w:r><w:rPr>" + (o.b ? "<w:b/><w:bCs/>" : "") + (o.u ? '<w:u w:val="dotted"/>' : "") + (o.sz ? '<w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>' : "") + "</w:rPr>" + (o.tab ? "<w:tab/>" : "") + '<w:t xml:space="preserve">' + X(t) + "</w:t></w:r>"; };
   var u = function (t, n) { var s = t ? " " + t + " " : ""; var pad = Math.max(0, (n || 20) - String(t || "").length); return run(s + new Array(pad + 1).join(" "), { u: true }); };
+  var UT = '<w:r><w:rPr><w:u w:val="dotted"/></w:rPr><w:tab/></w:r>', RE = 9071;
+  var uf = function (t) { return (t ? run(" " + t + " ", { u: true }) : "") + UT; };
   var box = function (on) { return '<w:r><w:rPr><w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol"/></w:rPr><w:t>' + (on ? "☑" : "☐") + "</w:t></w:r>" + run(" "); };
-  var P = function (runs, o) { o = o || {}; return "<w:p><w:pPr>" + (o.tabs ? "<w:tabs>" + o.tabs.map(function (t) { return '<w:tab w:val="left" w:pos="' + t + '"/>'; }).join("") + "</w:tabs>" : "") + '<w:spacing w:before="' + (o.before || 0) + '" w:after="0" w:line="' + (o.auto ? '240" w:lineRule="auto"' : '360" w:lineRule="exact"') + '/>' + (o.ind || o.first ? "<w:ind" + (o.ind ? ' w:left="' + o.ind + '"' : "") + (o.first ? ' w:firstLine="' + o.first + '"' : "") + "/>" : "") + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>"; };
-  var op = function (e, t) { return P(box(e.on) + run(t + (e.label ? " " + e.label : "") + "  เมื่อวันที่ ") + u(e.date, 22) + run(" เป็นเงิน ") + u(e.amount, 14) + run(" บาท"), { ind: 851 }); };
-  var sign = function (name, pos, pre) { return P(run("ลงชื่อ") + u("", 34), { ind: 4253, before: 200 }) + P(run("(" + (name || "") + (name ? "" : " ".repeat(40)) + ")"), { ind: 4536 }) + (pos ? P(run((pre || "") + pos), { ind: 4536 }) : ""); };
+  var P = function (runs, o) { o = o || {}; var tb = (o.tabs || []).map(function (t) { return '<w:tab w:val="left" w:pos="' + t + '"/>'; }).concat((o.rt || []).map(function (t) { return '<w:tab w:val="right" w:pos="' + t + '"/>'; })); return "<w:p><w:pPr>" + (tb.length ? "<w:tabs>" + tb.join("") + "</w:tabs>" : "") + '<w:spacing w:before="' + (o.before || 0) + '" w:after="0" w:line="' + (o.auto ? '240" w:lineRule="auto"' : '360" w:lineRule="exact"') + '/>' + (o.ind || o.first ? "<w:ind" + (o.ind ? ' w:left="' + o.ind + '"' : "") + (o.first ? ' w:firstLine="' + o.first + '"' : "") + "/>" : "") + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : "") + "</w:pPr>" + runs + "</w:p>"; };
+  var op = function (e, t) { return P(box(e.on) + run(t + (t === "อื่น ๆ" ? " " : "")) + (t === "อื่น ๆ" ? u(e.label, 16) : "") + TAB + run("เมื่อวันที่ ") + u(e.date, 14) + TAB + run("เป็นเงิน ") + uf(e.amount) + run(" บาท"), { ind: 851, tabs: [3550, 6237], rt: [RE] }); };
+  var sign = function (name, pos, pre) { return P(run("ลงชื่อ") + u("", 34), { ind: 4253, before: 200 }) + P(run("(") + (name ? run(name) : u("", 36)) + run(")"), { ind: 4536 }) + (pre ? P(run(pre) + (pos ? run(pos) : u("", 34)), { ind: 4253 }) : pos ? P(run(pos), { ind: 4536 }) : ""); };
   var cell = function (w, inner) { return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr>' + inner + "</w:tc>"; };
-  var col = function (title, name, pos) { return P(run(title, { b: true })) + P(box(false) + run("เห็นควรอนุมัติ")) + P(box(false) + u("", 30)) + P(u("", 30), { jc: "center", before: 240 }) + P(run("(" + (name || " ".repeat(36)) + ")"), { jc: "center" }) + P(run(pos || ""), { jc: "center" }); };
+  var gap = function (n) { var o = ""; for (var i = 0; i < n; i++) o += P(""); return o; };
+  var nmW = function (name, pos) { return gap(2) + P(run("(") + (name ? run(name) : u("", 36)) + run(")"), { jc: "center" }) + P(run(pos || ""), { jc: "center" }); };
+  var col = function (title, w, name, pos) { return P(run(title, { b: true })) + P(box(false) + run("เห็นควรอนุมัติ")) + P(box(false) + UT, { rt: [w - 250] }) + nmW(name, pos); };
   var img = '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="540000" cy="606000"/><wp:docPr id="1" name="garuda"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="garuda.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdG"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="540000" cy="606000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
   var TAB = "<w:r><w:tab/></w:r>";
   var body = P(img + TAB + run("บันทึกข้อความ", { b: true, sz: 58 }), { tabs: [2900], auto: true }) +
-    P(run("ส่วนราชการ", { b: true, sz: 40 }) + run("  ") + u(d.unit, 36) + run(" โทรศัพท์ ") + u(d.phone, 18)) +
-    P(run("ที่", { b: true, sz: 40 }) + run("  ") + u("สร 1103.25/" + d.docNo, 30) + TAB + run("วันที่", { b: true, sz: 40 }) + run("  ") + u(d.docDate, 28), { tabs: [4536] }) +
-    P(run("เรื่อง", { b: true, sz: 40 }) + run("  ขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ")) +
+    P(run("ส่วนราชการ", { b: true, sz: 40 }) + run("  ") + u(d.unit, 1) + run(" โทรศัพท์ ") + uf(d.phone), { rt: [RE] }) +
+    P(run("ที่", { b: true, sz: 40 }) + run("  ") + uf("สร 1103.25/" + d.docNo) + TAB + run("วันที่", { b: true, sz: 40 }) + run("  ") + uf(d.docDate), { tabs: [VM_DATE_TW], rt: [VM_DATE_TW - 120, RE] }) +
+    P(run("เรื่อง", { b: true, sz: 40 }) + run("  ") + uf("ขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ"), { rt: [RE] }) +
     P(run("เรียน  ผู้อำนวยการวิทยาลัยพยาบาลบรมราชชนนี สุรินทร์ (ผ่าน" + d.deputyPos + ")"), { before: 120 }) +
-    P(run("ด้วยข้าพเจ้า ") + u(d.name, 36) + run(" ตำแหน่ง ") + u(d.pos, 26), { first: 851, before: 120 }) +
-    P(run("มีความจำเป็นต้องนำ" + d.vtype + " หมายเลขทะเบียน ") + u(d.plate, 26)) +
-    P(run("ขณะนี้รถวิ่งถึงเข็มไมล์ที่ ") + u(d.mileage, 24)) +
-    P(box(d.ck) + run("เข้าตรวจเช็คสภาพและซ่อมบำรุงตามระยะทางที่ ") + u(d.ckKm, 18) + run(" กิโลเมตร"), { ind: 851 }) +
-    P(box(d.rot) + run("สลับยาง") + TAB + box(d.aln) + run("เช็คสภาพตั้งศูนย์ถ่วงล้อ"), { ind: 851, tabs: [3402] }) +
-    P(box(d.rep) + run("ซ่อมบำรุง/อื่น ๆ เนื่องจาก ") + u(d.reason, 40), { ind: 851 }) +
+    P(run("ด้วยข้าพเจ้า ") + u(d.name, 30) + run(" ตำแหน่ง ") + uf(d.pos), { first: 851, before: 120, rt: [RE] }) +
+    P(run("มีความจำเป็นต้องนำ" + d.vtype + " หมายเลขทะเบียน ") + uf(d.plate), { rt: [RE] }) +
+    P(run("ขณะนี้รถวิ่งถึงเข็มไมล์ที่ ") + uf(d.mileage), { rt: [RE] }) +
+    P(box(d.ck) + run("เข้าตรวจเช็คสภาพและซ่อมบำรุงตามระยะทางที่ ") + uf(d.ckKm) + run(" กิโลเมตร"), { ind: 851, rt: [RE] }) +
+    P(box(d.aln) + run("เช็คสภาพตั้งศูนย์ถ่วงล้อ"), { ind: 851 }) + P(box(d.rot) + run("สลับยาง"), { ind: 851 }) +
+    P(box(d.rep) + run("ซ่อมบำรุง/อื่น ๆ เนื่องจาก ") + uf(d.reason), { ind: 851, rt: [RE] }) +
     P(run("จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติตรวจเช็คสภาพและซ่อมบำรุง"), { ind: 1701, before: 120 }) +
     sign(d.name, d.pos) +
     P(run("ความเห็นของงานยานพาหนะ", { b: true }), { before: 120 }) + op(d.lastCheck, "ตรวจเช็คสภาพครั้งก่อน") + op(d.lastRepair, "ซ่อมบำรุงครั้งก่อน") + op(d.other, "อื่น ๆ") +
     sign(d.opBy, d.opPos, "ตำแหน่ง ") +
-    '<w:tbl><w:tblPr><w:tblW w:w="9071" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4535"/><w:gridCol w:w="4536"/></w:tblGrid><w:tr>' +
-    cell(4535, col("ความเห็นหน่วยบริหารทั่วไป", d.headName, d.headPos)) + cell(4536, col("ความเห็น" + d.deputyPos, d.deputyName, d.deputyPos)) + "</w:tr></w:tbl>" +
-    P(box(false) + run("อนุมัติให้ดำเนินการได้"), { ind: 2835, before: 120 }) + P(u("", 30), { jc: "center", before: 240 }) +
-    P(run("(" + (d.directorName || " ".repeat(40)) + ")"), { jc: "center" }) + P(run(d.directorPos), { jc: "center" });
+    '<w:tbl><w:tblPr><w:tblW w:w="9071" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="3855"/><w:gridCol w:w="5216"/></w:tblGrid><w:tr>' +
+    cell(3855, col("ความเห็นหน่วยบริหารทั่วไป", 3855, d.headName, d.headPos)) + cell(5216, col("ความเห็น" + d.deputyPos, 5216, d.deputyName, d.deputyPos)) + "</w:tr></w:tbl>" +
+    P("") + P(box(false) + run("อนุมัติให้ดำเนินการได้"), { ind: 3119, before: 120 }) + nmW(d.directorName, d.directorPos);
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>' + body +
     '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="709" w:right="1134" w:bottom="426" w:left="1701" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>';
 }
