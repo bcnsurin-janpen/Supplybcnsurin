@@ -19,7 +19,7 @@ ol,ul{margin:4px 0 8px;padding-left:26px}li{margin:2px 0}
 </style></head><body><div class="wrap">
 <header><h1>📘 คู่มือการใช้งาน ระบบแจ้งซ่อมออนไลน์</h1><p>ระบบแจ้งซ่อมออนไลน์ วิทยาลัยพยาบาลบรมราชชนนี สุรินทร์ • ฉบับวันที่ 27 พฤศจิกายน 2569 (ปรับปรุง 14 ธันวาคม 2569)</p></header>
 <p class="noprint">เลือกคู่มือตามสิทธิ์ของคุณ (ผู้ใช้ทุกคนเป็น "ผู้แจ้งซ่อม") • กด Ctrl+P เพื่อพิมพ์คู่มือที่เปิดอยู่</p>
-<nav><a href="#requester">ผู้แจ้งซ่อม</a><a href="#central">ส่วนกลาง (ผู้จ่ายงาน)</a><a href="#writer">ผู้เขียนใบส่งซ่อม</a><a href="#technician">ช่าง</a><a href="#warehouse">เจ้าหน้าที่พัสดุ</a><a href="#vehicle">งานยานพาหนะ</a><a href="#supervisor">ผู้กำกับติดตาม / ผู้บริหาร</a><a href="#admin">ผู้ดูแลระบบ</a><a href="#common">เรื่องที่ใช้ร่วมกัน</a></nav>
+<nav><a href="#all">ทุกสิทธิ์ (ฉบับรวม)</a><a href="#requester">ผู้แจ้งซ่อม</a><a href="#central">ส่วนกลาง (ผู้จ่ายงาน)</a><a href="#writer">ผู้เขียนใบส่งซ่อม</a><a href="#technician">ช่าง</a><a href="#warehouse">เจ้าหน้าที่พัสดุ</a><a href="#vehicle">งานยานพาหนะ</a><a href="#supervisor">ผู้กำกับติดตาม / ผู้บริหาร</a><a href="#admin">ผู้ดูแลระบบ</a><a href="#common">เรื่องที่ใช้ร่วมกัน</a></nav>
 <section id="m-access"><h2>เข้าหาระบบ</h2><p class="who">ใช้ได้ทุกสิทธิ์ เลือกช่องทางใดก็ได้</p>
 <h3>ช่องทางที่ 1 จากเว็บไซต์วิทยาลัย</h3><ol>
 <li>เปิดเว็บไซต์วิทยาลัยพยาบาลบรมราชชนนี สุรินทร์ <b>webs.bcnsurin.ac.th</b> (หน้าหลัก)</li>
@@ -45,8 +45,8 @@ ol,ul{margin:4px 0 8px;padding-left:26px}li{margin:2px 0}
 <p class="noprint" style="text-align:center"><a href="./">← กลับไปหน้าระบบแจ้งซ่อม</a></p>
 <script>(function(){
   var ids=[].map.call(document.querySelectorAll("section"),function(s){return s.id.slice(2);});
-  function show(){var h=location.hash.slice(1);if(ids.indexOf(h)<0)h="requester";
-    [].forEach.call(document.querySelectorAll("section"),function(s){var id=s.id.slice(2);s.style.display=(id===h||id==="access"||(id==="common"&&h!=="common"))?"":"none";});
+  function show(){var h=location.hash.slice(1);if(h!=="all"&&ids.indexOf(h)<0)h="requester";
+    [].forEach.call(document.querySelectorAll("section"),function(s){var id=s.id.slice(2);s.style.display=(h==="all"||id===h||id==="access"||(id==="common"&&h!=="common"))?"":"none";});
     [].forEach.call(document.querySelectorAll("nav a"),function(a){a.className=a.getAttribute("href")==="#"+h?"me":"";});
     window.scrollTo(0,0);}
   window.addEventListener("hashchange",show);show();

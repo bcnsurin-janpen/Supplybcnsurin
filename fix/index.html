@@ -1788,11 +1788,11 @@ async function saveFeedback(id) {
 }
 
 /* ---------- คู่มือการใช้งาน: หน้า manual.html (ในระบบ) + ไฟล์ที่ผู้ดูแลอัปโหลดไว้ใน Storage bucket "fix-manuals" ---------- */
-var MANUAL_ROLES = [["requester", "ผู้แจ้งซ่อม"], ["central", "ส่วนกลาง (ผู้จ่ายงาน)"], ["writer", "ผู้เขียนใบส่งซ่อม"], ["technician", "ช่าง"], ["warehouse", "เจ้าหน้าที่พัสดุ"], ["vehicle", "งานยานพาหนะ"], ["supervisor", "ผู้กำกับติดตาม/ผู้บริหาร"], ["admin", "ผู้ดูแลระบบ"]];
+var MANUAL_ROLES = [["all", "คู่มือรวมทุกสิทธิ์"], ["requester", "ผู้แจ้งซ่อม"], ["central", "ส่วนกลาง (ผู้จ่ายงาน)"], ["writer", "ผู้เขียนใบส่งซ่อม"], ["technician", "ช่าง"], ["warehouse", "เจ้าหน้าที่พัสดุ"], ["vehicle", "งานยานพาหนะ"], ["supervisor", "ผู้กำกับติดตาม/ผู้บริหาร"], ["admin", "ผู้ดูแลระบบ"]];
 var MANUAL_BUCKET = "fix-manuals", MANUAL_TYPES = { "application/pdf": ".pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx" };
 function myManualRoles() {
   if (isAdmin()) return MANUAL_ROLES.map(function (r) { return r[0]; });
-  var m = { dispatcher: "central", writer: "writer", technician: "technician", warehouse: "warehouse", supervisor: "supervisor", vehicle: "vehicle" }, o = ["requester"];
+  var m = { dispatcher: "central", writer: "writer", technician: "technician", warehouse: "warehouse", supervisor: "supervisor", vehicle: "vehicle" }, o = ["all", "requester"];
   (ME && ME.groups || []).forEach(function (g) { if (m[g] && o.indexOf(m[g]) < 0) o.push(m[g]); });
   return o;
 }
@@ -1804,7 +1804,7 @@ function openManuals() {
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:640px"><div class="modal-head"><h3>📘 คู่มือการใช้งาน</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
     roles.map(function (r) {
       var fs = files.filter(function (f) { return f.role === r; });
-      return '<div class="card" style="padding:10px 12px;margin:8px 0"><b>' + esc(roleLabel(r)) + '</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><a class="btn btn-ghost btn-sm" href="manual.html#' + r + '" target="_blank" rel="noopener">อ่านคู่มือในระบบ</a>' +
+      return '<div class="card" style="padding:10px 12px;margin:8px 0"><b>' + esc(roleLabel(r)) + '</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><a class="btn btn-ghost btn-sm" href="manual.html#' + r + '" target="_blank" rel="noopener">อ่านคู่มือในระบบ' + (r === "all" ? " (ทุกสิทธิ์)" : "") + '</a>' +
         fs.map(function (f) { return '<button class="btn btn-sky btn-sm" onclick="downloadManual(' + jsAttr(f.path) + "," + jsAttr(f.title) + ')">⬇️ ' + esc(f.title) + " (" + esc(fmtSize(f.size)) + ")</button>"; }).join("") + "</div></div>";
     }).join("") + '<p class="hint">ไฟล์ปุ่มสีฟ้าคือคู่มือฉบับที่ผู้ดูแลอัปโหลดไว้ (PDF/Word) • มีปัญหาการใช้งาน กดปุ่ม "💬 แจ้งปัญหา/ข้อเสนอแนะ"</p></div></div></div>';
 }
