@@ -965,7 +965,7 @@ function thd(s) { return String(s == null ? "" : s).replace(/[0-9]/g, function (
 function vmData() {
   var r = VM.r, x = r.vehicle || {}, o = x.opinion || {}, mm = VM.v, sg = pfSigners(), moto = vehIsMoto(r.assetNo);
   var au = x.auto || {}, hasOp = !!(o.at || o.by || o.lastCheck || o.lastRepair);
-  var e = function (k) { var y = hasOp ? (o[k] || {}) : (au[k] ? { on: true, date: au[k].date, amount: au[k].amount } : {}); return { on: !!y.on, date: y.date ? vDate(y.date) : "", amount: y.amount != null && y.amount !== "" ? vMoney(y.amount) : "", label: y.label || "" }; };
+  var e = function (k) { var y = hasOp ? (o[k] || {}) : (au[k] ? { on: true, date: au[k].date, amount: au[k].amount } : {}); if (!y.on) return { on: false, date: "", amount: "", label: "" }; return { on: true, date: y.date ? vDate(y.date) : "", amount: y.amount != null && y.amount !== "" ? vMoney(y.amount) : "", label: y.label || "" }; };
   return {
     unit: mm.unit, phone: mm.phone, docNo: mm.docNo, docDate: "",
     name: r.requesterName || "", pos: mm.driverPos || r.requesterPosition || "", vtype: moto ? "รถจักรยานยนต์ราชการ" : "รถยนต์ราชการ",
