@@ -1051,7 +1051,7 @@ function vmWordXml() {
   var col = function (title, w, name, pos) { return P(run(title, { b: true })) + P(box(false) + run("เห็นควรอนุมัติ")) + P(box(false) + UT, { rt: [w - 250] }) + nmW(name, pos); };
   var img = '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="540000" cy="606000"/><wp:docPr id="1" name="garuda"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="garuda.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdG"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="540000" cy="606000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
   var TAB = "<w:r><w:tab/></w:r>";
-  var body = P(img + TAB + run("บันทึกข้อความ", { b: true, sz: 58 }), { tabs: [2900], auto: true }) +
+  var body = P(img + TAB + run("บันทึกข้อความ", { b: true, sz: 58 }), { tabs: [3290], auto: true }) +
     P(run("ส่วนราชการ", { b: true, sz: 40 }) + run("  ") + u(d.unit, 1) + run(" โทรศัพท์ ") + uf(d.phone), { rt: [RE] }) +
     P(run("ที่", { b: true, sz: 40 }) + run("  ") + uf("สร 1103.25/" + d.docNo) + TAB + run("วันที่", { b: true, sz: 40 }) + run("  ") + uf(d.docDate), { tabs: [VM_DATE_TW - 120, VM_DATE_TW], rt: [RE] }) +
     P(run("เรื่อง", { b: true, sz: 40 }) + run("  ") + uf("ขออนุมัติตรวจเช็คสภาพและซ่อมบำรุงยานพาหนะ"), { rt: [RE] }) +
