@@ -1156,17 +1156,18 @@ function ahMoney(v) { var n = Number(v) || 0; return n.toLocaleString("th-TH", {
 function ahThDate(iso) { var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Number(m[3]) + " " + PF_MONTHS[Number(m[2]) - 1] + " " + (Number(m[1]) + 543) : (iso || "-"); }
 async function ahLoad(id, boxId, full) {
   var r = find(id), box = $(boxId); if (!box || !r) return;
-  if (!r.assetNo) { box.innerHTML = '<b>📜 ประวัติการซ่อม</b><div class="hint">งานนี้ไม่ได้ระบุเลขครุภัณฑ์ — ประวัติการซ่อม จำนวน 0 ครั้ง (หรือตรวจจากทะเบียนครุภัณฑ์เอง)</div>'; return; }
-  var h; try { h = await rpc("fix_asset_history", { p_id: id }); } catch (e) { if ($(boxId)) $(boxId).innerHTML = '<div class="hint">โหลดประวัติการซ่อมไม่ได้ (' + esc(errMsg(e)) + ")</div>"; return; }
+  if (!r.assetNo) { box.innerHTML = '<b>📜 ประวัติการซ่อม</b><div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#fffbeb;color:#92400e">ℹ️ งานนี้ไม่ได้ระบุเลขครุภัณฑ์ จึงดึงประวัติการซ่อมไม่ได้ — ถ้าเป็นครุภัณฑ์ ให้เพิ่มเลขครุภัณฑ์ที่ "แก้ข้อมูลหลักในระบบ" หรือตรวจจากทะเบียนครุภัณฑ์</div>'; return; }
+  var h; try { h = await rpc("fix_asset_history", { p_id: id }); } catch (e) { if ($(boxId)) $(boxId).innerHTML = '<b>📜 ประวัติการซ่อม</b><div style="color:#b91c1c;margin-top:4px">⚠️ ดึงประวัติการซ่อมไม่ได้ — กรุณาตรวจจากบัตรครุภัณฑ์ในระบบทะเบียนครุภัณฑ์</div><div class="hint">' + esc(isAdmin() ? (e && e.message) || errMsg(e) : errMsg(e)) + "</div>"; return; }
   box = $(boxId); if (!box) return;
   var L = h.last, items = (h.items || []).slice().reverse();
   box.innerHTML = '<b>📜 ประวัติการซ่อม (สำหรับกรอกใบส่งซ่อม)</b><div style="margin-top:4px">' + esc(h.assetNo) + (h.assetName ? " · " + esc(h.assetName) : "") + (h.inRegister ? "" : ' <span style="color:#b45309">(ไม่พบในทะเบียนครุภัณฑ์)</span>') + "</div>" +
+    (!h.count ? '<div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#ecfdf5;color:#065f46;font-size:15px">ℹ️ <b>ยังไม่มีประวัติการซ่อม</b> — ใบส่งซ่อมกรอก: ประวัติการซ่อม จำนวน <b>0</b> ครั้ง ยอดเงินรวม <b>0.00</b> บาท' + (h.inRegister ? "" : "<br>(เลขนี้ไม่พบในทะเบียนครุภัณฑ์ กรุณาตรวจเลขครุภัณฑ์อีกครั้ง)") + "</div>" :
     '<div style="margin-top:4px;font-size:15px">ประวัติการซ่อม จำนวน <b>' + h.count + "</b> ครั้ง ยอดเงินรวม <b>" + ahMoney(h.total) + "</b> บาท</div>" +
-    (L ? '<div style="margin-top:4px">ซ่อมครั้งล่าสุด: <b>' + esc(ahThDate(L.date)) + "</b> — " + esc(L.item || "-") + " · " + ahMoney(L.amount) + ' บาท <span class="hint">(' + esc(L.src) + ")</span></div>" : '<div class="hint" style="margin-top:4px">ยังไม่มีประวัติการซ่อม</div>') +
+    (L ? '<div style="margin-top:4px">ซ่อมครั้งล่าสุด: <b>' + esc(ahThDate(L.date)) + "</b> — " + esc(L.item || "-") + " · " + ahMoney(L.amount) + ' บาท <span class="hint">(' + esc(L.src) + ")</span></div>" : "")) +
     (full && items.length ? '<div style="overflow-x:auto;margin-top:8px"><table class="simple" style="width:100%"><thead><tr><th>วันที่</th><th>รายการ</th><th>จำนวนเงิน</th><th>ที่มา</th></tr></thead><tbody>' + items.map(function (x) { return "<tr><td>" + esc(ahThDate(x.date)) + "</td><td>" + esc(x.item || "-") + "</td><td>" + ahMoney(x.amount) + "</td><td>" + esc(x.src) + "</td></tr>"; }).join("") + "</tbody></table></div>" : "") +
     '<div class="hint" style="margin-top:4px">นับจากทะเบียนคุมการแจ้งซ่อม + ประวัติที่เพิ่มในบัตรครุภัณฑ์ (ไม่นับงานนี้)</div>';
 }
-function ahBtn(r) { return r && r.assetNo && (canAct("warehouse") || hasGroup("dispatcher")) ? "<button class=\"btn btn-ghost btn-sm\" onclick=\"openAhModal('" + r.id + "')\">📜 ประวัติซ่อม</button>" : ""; }
+function ahBtn(r) { return r && !isVeh(r) && (canAct("warehouse") || hasGroup("dispatcher")) ? "<button class=\"btn btn-ghost btn-sm\" onclick=\"openAhModal('" + r.id + "')\">📜 ประวัติซ่อม</button>" : ""; }
 function openAhModal(id) {
   var r = find(id); if (!r) return; MODAL = null;
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:720px"><div class="modal-head"><h3>📜 ประวัติซ่อม — ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body"><div id="ahFull"><div class="hint">⏳ กำลังโหลด...</div></div></div></div></div>';
