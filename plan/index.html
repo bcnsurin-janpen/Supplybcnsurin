@@ -1607,8 +1607,9 @@ function dKindOf(t){t=String(t||'').replace(/\s/g,'');if(/มิใช่ยา|
 function dParseSheets(blocks,fallbackKind){
   const items=[],warn=[];
   blocks.sheets.forEach(sh=>{
-    const rows=sh.rows.map(r=>r.map(c=>thNorm(c)));let kind=dKindOf(sh.name)||fallbackKind;const col={};let start=-1;
-    for(let r=0;r<Math.min(rows.length,15);r++){const row=rows[r];let hit=false;
+    const rows=sh.rows.map(r=>r.map(c=>thNorm(c)));let kind=dKindOf(sh.name)||fallbackKind;let col={};let start=-1,best=0;
+    /* หัวตาราง = แถวที่ตรงหัวคอลัมน์มากที่สุด (อย่างน้อย 2 ช่อง) — กันบรรทัดหัวเรื่อง เช่น "รายละเอียดวัสดุแนบท้าย" ถูกอ่านเป็นคอลัมน์รายการ */
+    for(let r=0;r<Math.min(rows.length,25);r++){const row=rows[r];let hit=0;const col0=col;col={};
       row.forEach((c,i)=>{const s=c.replace(/\s/g,'');if(!s)return;
         if(col.name==null&&/^(รายการ|รายการยา|ชื่อ|ชื่อรายการ|รายละเอียด)/.test(s)){col.name=i;hit=true}
         else if(col.price==null&&/ราคา(ต่อ|\/)หน่วย|^ราคา\/?หน่วย|ราคาหน่วยละ|หน่วยละ/.test(s)){col.price=i;hit=true}
@@ -1616,7 +1617,8 @@ function dParseSheets(blocks,fallbackKind){
         else if(col.qty==null&&/^จำนวน/.test(s)&&!/เงิน/.test(s)){col.qty=i;hit=true}
         else if(col.total==null&&/^(ราคารวม|รวมเงิน|จำนวนเงิน|ราคา$|รวม$)/.test(s)){col.total=i;hit=true}
         else if(col.type==null&&/^(ประเภท|ED\/?NED|บัญชี)/.test(s)){col.type=i;hit=true}});
-      if(hit)start=r}
+      hit=Object.keys(col).length;if(hit>=2&&col.name!=null&&hit>best){best=hit;start=r}else col=col0}
+    if(start>0&&!blocks.title.length)blocks.title=rows.slice(0,start).map(r=>r.filter(Boolean).join(' ').trim()).filter(Boolean); // Excel: ชื่อโครงการอยู่เหนือหัวตาราง
     if(col.name==null||start<0){if(sh.rows.length)warn.push(`ข้ามตาราง${sh.name?' "'+sh.name+'"':''}: ไม่พบหัวคอลัมน์ "รายการ"`);return}
     if(col.qty==null&&col.price==null){warn.push('ไม่พบคอลัมน์ จำนวน / ราคาต่อหน่วย');return}
     for(let r=start+1;r<rows.length;r++){const row=rows[r];const g=i=>i==null?'':(row[i]||'');
@@ -1625,7 +1627,7 @@ function dParseSheets(blocks,fallbackKind){
       if(!isNum(qs)&&!isNum(ps)){const k=dKindOf(name);if(k)kind=k;continue}
       if(/^รวม/.test(name.replace(/\s/g,'')))continue;
       const qty=isNum(qs)?num(thDig(qs).replace(/\s/g,'')):null,price=isNum(ps)?num(thDig(ps).replace(/\s/g,'')):null;
-      const it={kind,name,unit:g(col.unit),qty,price,type:g(col.type)};
+      const tv=g(col.type).replace(/\s/g,'');const it={kind,name,unit:g(col.unit),qty,price,type:kind==='drug'?(/^N?ED$/i.test(tv)?tv.toUpperCase():''):(/^วัสดุ/.test(tv)?g(col.type).trim():'')};
       if(col.total!=null&&isNum(g(col.total))&&qty!=null&&price!=null){const tt=num(thDig(g(col.total)).replace(/\s/g,''));if(Math.abs(tt-qty*price)>0.005)it.warn=`ในไฟล์รวม ${money(tt)} แต่ ${qty}×${money(price)} = ${money(qty*price)}`}
       items.push(it)}});
   let title='';const ti=blocks.title.findIndex(t=>/^โครงการ/.test(t.replace(/\s/g,'')));if(ti>=0)title=thNorm(blocks.title.slice(ti).join(' '));
@@ -1663,8 +1665,8 @@ function dImportPreview(){const r=DIMP;const kinds=['drug','supply'].filter(k=>r
 function dImportApply(){const r=DIMP;if(!r)return;const qi=+document.getElementById('dImpQ').value;const m=document.querySelector('[name=dImpMode]:checked');const replace=!m||m.value==='replace';
   const proj=thNorm(document.getElementById('dImpProj').value);const done=[];
   ['drug','supply'].forEach(k=>{const its=r.items.filter(i=>i.kind===k);if(!its.length)return;let p=dPlan(k);if(!p){p=dMakePlan(k,false);S.drug.plans.push(p)}
-    if(replace)p.items=[];if(proj)p.projectName=proj;
-    its.forEach(x=>{const it=dNewItem(k);it.name=x.name;it.unit=x.unit;if(x.type)it.type=x.type;it.price=x.price;if(x.qty!=null){it.estUse=x.qty;it.stock=0;it.q=[0,0,0,0];it.q[qi]=x.qty}p.items.push(it)});
+    if(replace)p.items=[];if(proj){p.projectName=proj;const pf=projFund(fyProjects().find(x=>thNorm(x.name)===proj));if(pf)p.fund=pf}if(k==='supply'&&!p.supplyType)p.supplyType='วัสดุการแพทย์ทั่วไป';
+    its.forEach(x=>{const it=dNewItem(k);it.name=x.name;it.unit=x.unit;it.type=x.type||(k==='drug'?'ED':(p.supplyType||'วัสดุการแพทย์ทั่วไป'));it.price=x.price;if(x.qty!=null){it.estUse=x.qty;it.stock=0;it.q=[0,0,0,0];it.q[qi]=x.qty}p.items.push(it)});
     done.push(`${DKIND[k]} ${its.length} รายการ`)});
   UI.drugKind=r.items[0].kind;DIMP=null;save();closeModal();render();toast('บันทึกลงแผนแล้ว: '+done.join(', '))}
 function dRead(el){ // apply single input change
@@ -1913,11 +1915,13 @@ function eqFromItem(p,i){
   Object.assign(n,{projectName:p.name,name:i.name.replace(/^จัด(ซื้อ|จ้าง|เช่า)\s*/,''),qty:i.qty,unit:i.unit,kind:i.kind==='จ้าง'?'จ้าง':'ซื้อ',method:/bidding|ประกวด/.test(i.method||'')?'ประกวดราคา':'เฉพาะเจาะจง',budget:num(i.budget),itemId:i.id,annMonth:mo(ms),signMonth:mo(ms),dlvMonth:''});
   n.seq=Math.max(0,...eqItems().map(x=>x.seq||0))+1;return n;
 }
+const FUND_LABEL={'อุดหนุน':'เงินอุดหนุน','ลงทุน':'เงินลงทุน','รายได้':'เงินรายได้สถาบันพระบรมราชชนก'};
+function projFund(p){if(!p)return '';const t={};activeItems(p).forEach(i=>{if(i.fund)t[i.fund]=(t[i.fund]||0)+num(i.budget)});const f=Object.keys(t).sort((a,b)=>t[b]-t[a])[0];return f?(FUND_LABEL[f]||f):''}
 function drugFromItem(p,i,kind,round){
-  round=round||dRound();let pl=dPlan(kind,FY,round);if(!pl){pl={id:uid('dp'),fy:FY,kind,round,fund:'เงินรายได้สถาบันพระบรมราชชนก',projectName:p.name,supplyType:kind==='supply'?'วัสดุการแพทย์ทั่วไป':'',items:[]};S.drug.plans.push(pl)}
+  round=round||dRound();let pl=dPlan(kind,FY,round);if(!pl){pl={id:uid('dp'),fy:FY,kind,round,fund:(i.fund&&FUND_LABEL[i.fund])||projFund(p)||'เงินรายได้สถาบันพระบรมราชชนก',projectName:p.name,supplyType:kind==='supply'?'วัสดุการแพทย์ทั่วไป':'',items:[]};S.drug.plans.push(pl)}
   if(pl.items.some(x=>x.fromItem===i.id))return false;
   const n=dNewItem(kind);const q=num(i.qty)||1;Object.assign(n,{name:i.name.replace(/^จัดซื้อ\s*/,''),unit:i.unit,estUse:q,stock:0,price:r2(num(i.budget)/q),q:[q,0,0,0],fromItem:i.id,fromProject:p.name});
-  if(!pl.projectName)pl.projectName=p.name;pl.items.push(n);return true;
+  if(!pl.projectName)pl.projectName=p.name;if(!pl.items.length&&i.fund&&FUND_LABEL[i.fund])pl.fund=FUND_LABEL[i.fund];pl.items.push(n);return true;
 }
 function openPullProj(target){
   const has=i=>target==='eq'?S.eq.items.some(x=>x.itemId===i.id):S.drug.plans.some(pl=>pl.fy===FY&&pl.kind===target&&pl.items.some(x=>x.fromItem===i.id));
