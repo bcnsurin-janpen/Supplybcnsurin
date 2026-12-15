@@ -1091,10 +1091,26 @@ async function vmWord() {
 function openModal(type, id, title, opts) {
   opts = opts || {}; MODAL = { type: type, id: id };
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box"><div class="modal-head"><h3>' + esc(title) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
-    (opts.numberLabel ? '<label class="field"><span class="lab">' + esc(opts.numberLabel) + '<span class="req"> *</span></span><input type="text" id="modalNo" class="inp" maxlength="60" placeholder="' + attr(opts.numberPlaceholder || "") + '"></label>' : "") +
+    (opts.numberLabel ? '<label class="field"><span class="lab">' + esc(opts.numberLabel) + '<span class="req"> *</span></span><input type="text" id="modalNo" class="inp" maxlength="60" placeholder="' + attr(opts.numberPlaceholder || "") + '"' + (type === "warehouseStart" ? ' oninput="whNoCheck()"' : "") + '></label>' + (type === "warehouseStart" ? '<div id="whNoHint" class="hint" style="margin:-6px 0 12px">⏳ กำลังดูเลขล่าสุดในทะเบียนคุมการแจ้งซ่อม...</div>' : "") : "") +
     (opts.selectLabel ? '<label class="field"><span class="lab">' + esc(opts.selectLabel) + '<span class="req"> *</span></span><select id="modalSelect" class="inp"><option value="">-- เลือก --</option>' + (opts.selectOptions || []).map(function (o) { return '<option value="' + attr(o) + '">' + esc(o) + "</option>"; }).join("") + "</select></label>" : "") +
     '<label class="field"><span class="lab">วันที่<span class="req"> *</span></span><input type="date" id="modalDate" class="inp" value="' + todayInput() + '" max="' + todayInput() + '"></label>' +
     '<div id="modalMsg" class="msg" role="alert"></div><button class="btn btn-primary btn-block" id="modalOk" onclick="modalConfirm()">ยืนยัน</button></div></div></div>';
+  if (type === "warehouseStart") whLastNoFill();
+}
+var WH_NO = null;
+async function whLastNoFill() {
+  var h = $("whNoHint"); if (!h) return;
+  try { WH_NO = await rpc("fix_wh_last_no"); } catch (e) { WH_NO = null; h.textContent = "ดูเลขล่าสุดไม่ได้ (" + errMsg(e) + ") — กรอกเลขเองได้ตามปกติ"; return; }
+  if (!$("whNoHint")) return;
+  var no = $("modalNo"); if (no && !no.value) no.value = WH_NO.next;
+  whNoCheck();
+}
+function whNoCheck() {
+  var h = $("whNoHint"), no = $("modalNo"); if (!h || !WH_NO) return;
+  var v = (no ? no.value : "").trim(), dup = v && (WH_NO.used || []).indexOf(v) >= 0;
+  h.innerHTML = "📒 เลขพัสดุล่าสุด ปีงบ " + esc(WH_NO.fy) + ": <b>" + esc(WH_NO.last || "ยังไม่มี") + "</b>" + (WH_NO.source === "fix" ? " (ออกในระบบแจ้งซ่อม ยังไม่ลงทะเบียนคุม)" : WH_NO.last ? " (จากทะเบียนคุมการแจ้งซ่อม)" : "") +
+    " · เลขถัดไป <b>" + esc(WH_NO.next) + "</b>" + (v !== WH_NO.next ? ' <button type="button" class="btn btn-ghost btn-sm" onclick="$(\'modalNo\').value=WH_NO.next;whNoCheck()">ใช้เลขนี้</button>' : "") +
+    (dup ? '<div style="color:#b91c1c;font-weight:600;margin-top:4px">⚠️ เลข ' + esc(v) + " ถูกใช้แล้วในปีงบนี้ กรุณาตรวจสอบ</div>" : "");
 }
 function closeModal() { MODAL = null; var m = $("modalRoot"); if (m) m.innerHTML = ""; }
 async function modalConfirm() {
@@ -1102,6 +1118,7 @@ async function modalConfirm() {
   var no = $("modalNo") ? $("modalNo").value.trim() : "", sel = $("modalSelect") ? $("modalSelect").value : "", bad = function (m) { $("modalMsg").textContent = m; };
   if ($("modalNo") && !no) return bad("กรุณากรอกเลขที่");
   if ($("modalSelect") && !sel) return bad("กรุณาเลือกเงื่อนไข");
+  if (t === "warehouseStart" && WH_NO && (WH_NO.used || []).indexOf(no) >= 0 && !confirm("เลขพัสดุ " + no + " ถูกใช้แล้วในปีงบนี้ ต้องการใช้เลขนี้ต่อหรือไม่?")) return;
   $("modalOk").disabled = true;
   var map = {
     writerSend: ["fix_writer_send", { p_id: id, p_date: date }, "บันทึกวันที่ส่งซ่อมแล้ว"],
@@ -1388,7 +1405,7 @@ function warehouseHTML() {
   var back = REQS.filter(function (r) { return r.status === "tech_final_repair"; }).slice(0, 10), done = REQS.filter(function (r) { return r.status === "completed" && (r.completionPath === "warehouse" || r.completionPath === "technician_after_warehouse"); }).slice(0, 15);
   var none = '<div class="hint">ไม่มีงาน</div>';
   return '<div class="card" style="margin-bottom:18px"><h2>📦 งานพัสดุ</h2><p class="hint">เฉพาะงานที่ช่างซ่อมเองไม่ได้และต้องเบิก/จัดซื้อ/จ้าง/แทงชำรุด จึงจะมาถึงขั้นนี้ — กรณี "เบิกวัสดุในคลัง" และ "จัดซื้อวัสดุ" เมื่อจัดเตรียมเสร็จจะส่งกลับให้ช่างซ่อมขั้นสุดท้าย</p>' + (!editable ? readonlyBanner("เจ้าหน้าที่พัสดุ") : "") +
-    "<h3>รอดำเนินการ (" + toStart.length + ")</h3>" + (toStart.length === 0 ? none : toStart.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(เลขช่าง ' + esc(dash(r.repairOrderNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · ช่างส่งเมื่อ " + fmtDate(r.techSentDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + vehMemoBtn(r) + (editable ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseStart','" + r.id + "','รับเรื่อง — กรอกเลขพัสดุ',{numberLabel:'เลขพัสดุ (กรอกเอง)',numberPlaceholder:'เช่น พด-2569-0001'})\">รับเรื่อง (อยู่ระหว่างดำเนินการ)</button>" : "") + "</div>"); }).join("")) +
+    "<h3>รอดำเนินการ (" + toStart.length + ")</h3>" + (toStart.length === 0 ? none : toStart.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(เลขช่าง ' + esc(dash(r.repairOrderNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · ช่างส่งเมื่อ " + fmtDate(r.techSentDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + vehMemoBtn(r) + (editable ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseStart','" + r.id + "','รับเรื่อง — กรอกเลขพัสดุ',{numberLabel:'เลขพัสดุ (กรอกเอง)',numberPlaceholder:'เช่น 073/70'})\">รับเรื่อง (อยู่ระหว่างดำเนินการ)</button>" : "") + "</div>"); }).join("")) +
     '<h3 style="margin-top:16px">อยู่ระหว่างดำเนินการ (' + inprog.length + ")</h3>" + (inprog.length === 0 ? none : inprog.map(function (r) { var ret = REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0; return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(' + esc(dash(r.warehouseNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · รับเรื่องเมื่อ " + fmtDate(r.warehouseReceivedDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + (editable && isVeh(r) ? vehMemoBtn(r) + "<button class=\"btn btn-primary btn-sm\" onclick=\"openVehClose('" + r.id + "')\">ปิดงานซ่อมรถ (บันทึกประวัติรถ)</button>" : "") + (editable && !isVeh(r) ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseComplete','" + r.id + "','" + (ret ? "จัดเตรียมเสร็จ — ส่งต่อช่างซ่อมขั้นสุดท้าย" : "บันทึกว่าเสร็จสิ้น") + "')\">" + (ret ? "จัดเตรียมเสร็จ (ส่งต่อช่าง)" : "เสร็จสิ้น") + "</button>" : "") + "</div>"); }).join("")) +
     '<h3 style="margin-top:16px">ส่งต่อช่างแล้ว รอช่างซ่อมขั้นสุดท้าย (' + back.length + ")</h3>" + fullHistoryTable(back, "งานส่งต่อช่าง") + '</div><div class="card"><h3>งานที่เสร็จสิ้นแล้ว</h3>' + fullHistoryTable(done, "งานพัสดุที่เสร็จสิ้นแล้ว") + "</div>";
 }
