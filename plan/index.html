@@ -853,10 +853,10 @@ function mkBatch(type){
       if(!confirm('โครงการต่อไปนี้ยังมีรายการที่ไม่ได้เลือกแผน จะยังไม่นำเข้าแผนครั้งนี้ (คงอยู่ในรายการรอเสนอ ทำภายหลังได้):\n- '+bad.map(p=>p.name).join('\n- ')+'\n\nสร้างแผนจากโครงการที่เหลือ '+(ps.length-bad.length)+' โครงการ ต่อเลยหรือไม่?'))return;
       ps=ps.filter(p=>!bad.includes(p));b.projectIds=ps.map(p=>p.id)}
     ps.forEach(p=>p.items.forEach(i=>{if(!i.cancelled)i.plans=itemPlans(i)}));
-    const cnt={drug:0,supply:0,eq:0};
+    const cnt={drug:0,supply:0,eq:0};const DR=dAutoRound();
     ps.forEach(p=>{p.pulled=b.id;if(activeItems(p).some(i=>i.plans.includes('action')))p.planBatch=b.id;
       activeItems(p).forEach(i=>{if(i.plans.includes('eq')&&!S.eq.items.some(x=>x.itemId===i.id)){S.eq.items.push(eqFromItem(p,i));cnt.eq++}
-        ['drug','supply'].forEach(k=>{if(i.plans.includes(k)&&drugFromItem(p,i,k))cnt[k]++})})});
+        ['drug','supply'].forEach(k=>{if(i.plans.includes(k)&&drugFromItem(p,i,k,DR))cnt[k]++})})});
     b.snapshot=ps.map(snapProject).filter(x=>x.items.length);
     if(!b.snapshot.length){b.noAction=true}
     b.routed=cnt;
@@ -1459,7 +1459,17 @@ function drugInit(){
   S.drug.byFy=S.drug.byFy||{};
   S.drug.plans.forEach(p=>p.items.forEach(i=>{i.hist=i.hist||{};i.q=i.q||[0,0,0,0];i.act=i.act||[{},{},{},{}]}));
 }
-function dPlan(kind,fy=FY){return S.drug.plans.find(p=>p.fy===fy&&p.kind===kind)}
+/* แผนยา/เวชภัณฑ์ทำได้หลายครั้งต่อปีงบ (ครั้งละโครงการ) — แผนแต่ละแผนมี round (ไม่มี = ครั้งที่ 1) */
+function pRound(p){return p.round||1}
+function dRounds(fy=FY){const rs=S.drug.plans.filter(p=>p.fy===fy).map(pRound);const ex=(UI.drugExtra&&UI.drugExtra[fy])||[];const a=[...new Set([...rs,...ex])].sort((x,y)=>x-y);return a.length?a:[1]}
+function dRound(fy=FY){UI.drugRoundBy=UI.drugRoundBy||{};const rs=dRounds(fy);const r=UI.drugRoundBy[fy];return rs.includes(r)?r:rs[rs.length-1]}
+function dPlan(kind,fy=FY,round){round=round||dRound(fy);return S.drug.plans.find(p=>p.fy===fy&&p.kind===kind&&pRound(p)===round)}
+function dPlansAll(kind,fy){return S.drug.plans.filter(p=>p.fy===fy&&p.kind===kind).sort((a,b)=>pRound(a)-pRound(b))}
+function dMemo(fy=FY,round){round=round||dRound(fy);const df=dFy(fy);df.rounds=df.rounds||{};if(!df.rounds[round])df.rounds[round]=round===1?{memoNo:df.memoNo||'',date:df.date||null}:{memoNo:'',date:null};return df.rounds[round]}
+function dRoundTxt(fy,round){return dRounds(fy).length>1||round>1?' ครั้งที่ '+round:''}
+function dRoundProj(fy,r){const x=dPlan('drug',fy,r)||dPlan('supply',fy,r);return x&&x.projectName||''}
+/* ครั้งที่จะรับรายการอัตโนมัติ (ตอนอนุมัติแผนปฏิบัติการ): ครั้งล่าสุดที่ยังไม่มีเลขบันทึกขออนุมัติ ไม่มีก็เปิดครั้งใหม่ */
+function dAutoRound(fy=FY){const rs=S.drug.plans.filter(p=>p.fy===fy).map(pRound);if(!rs.length)return 1;const mx=Math.max(...rs);return dMemo(fy,mx).memoNo?mx+1:mx}
 function dFy(fy=FY){const prev=S.drug.byFy[fy-1];S.drug.byFy[fy]=S.drug.byFy[fy]||{memoNo:'',date:null,committee:JSON.parse(JSON.stringify(prev?prev.committee:DEFAULT_DRUG_COMMITTEE))};return S.drug.byFy[fy]}
 function histYears(fy=FY){return [fy-3,fy-2,fy-1]}
 function dBuy(i){return Math.max(0,r2(num(i.estUse)-num(i.stock)))}
@@ -1479,16 +1489,16 @@ function dNewItem(kind){return {id:uid('d'),name:'',type:kind==='drug'?'ED':'ว
 
 UI.drugKind=UI.drugKind||'drug';
 function vDrug(){
-  const kind=UI.drugKind;const p=dPlan(kind);const prev=dPlan(kind,FY-1);const df=dFy();
+  const kind=UI.drugKind;const p=dPlan(kind);const prev=dPrevPlan(kind);const df=dFy();const RD=dRound();const mm=dMemo(FY,RD);
   const hy=histYears();
   let body='';
   if(!p){
-    body=`<div class="card empty">ยังไม่มีแผนจัดซื้อ${DKIND[kind]} ปีงบ ${FY}<div class="row" style="justify-content:center;margin-top:10px">
-     <button class="btn pri" data-act="pullProj" data-t="${kind}">ดึงจากโครงการ</button>${prev?`<button class="btn" data-dact="create" data-from="prev">สร้างจากแผนปี ${FY-1} (${prev.items.length} รายการ)</button>`:''}<button class="btn" data-dact="create">สร้างแผนว่าง</button><button class="btn" data-dact="imp">นำเข้าจากไฟล์ Word / Excel</button></div>
+    body=`<div class="card empty">ยังไม่มีแผนจัดซื้อ${DKIND[kind]} ปีงบ ${FY}${dRoundTxt(FY,RD)}${RD>1?`<div class="small muted" style="margin-top:4px">กด "ดึงจากโครงการ" แล้วเลือกเฉพาะโครงการที่จะทำแผนครั้งนี้</div>`:''}<div class="row" style="justify-content:center;margin-top:10px">
+     <button class="btn pri" data-act="pullProj" data-t="${kind}">ดึงจากโครงการ</button>${prev&&RD===1?`<button class="btn" data-dact="create" data-from="prev">สร้างจากแผนปี ${FY-1} (${prev.items.length} รายการ)</button>`:''}<button class="btn" data-dact="create">สร้างแผนว่าง</button><button class="btn" data-dact="imp">นำเข้าจากไฟล์ Word / Excel</button></div>
      ${prev?`<p class="small">ระบบจะยกอัตราการใช้ย้อนหลังมาให้ (ปี ${hy[0]}–${hy[1]} จากแผนปีก่อน และปี ${hy[2]} จากช่อง "ใช้จริงทั้งปี" ของปี ${FY-1} ถ้ายังไม่กรอกจะใช้ประมาณการใช้แทน) แล้วให้กรอกคงคลังยกมาและประมาณการใช้ปีนี้</p>`:''}</div>`;
   }else{
     const tot=sum(p.items,dAmt);const qt=[0,1,2,3].map(k=>sum(p.items,i=>dQAmt(i,k)));
-    body=`<div class="card"><div class="grid2">
+    body=`<div data-dpid="${p.id}"><div class="card"><div class="grid2">
       <div class="field"><label>หมวดเงินงบประมาณ</label><input type="text" data-dp="fund" value="${esc(p.fund)}"></div>
       <div class="field"><label>ตามโครงการ</label><input type="text" data-dp="projectName" value="${esc(p.projectName)}" list="projList"><datalist id="projList">${fyProjects().map(x=>`<option>${esc(x.name)}</option>`).join('')}</datalist></div>
       ${kind==='supply'?`<div class="field"><label>ประเภทเวชภัณฑ์ที่มิใช่ยา (หัวแบบฟอร์ม)</label><input type="text" data-dp="supplyType" value="${esc(p.supplyType||'')}"></div>`:''}
@@ -1516,21 +1526,27 @@ function vDrug(){
       <div style="overflow-x:auto"><table class="t items" style="min-width:1100px"><tr><th>#</th><th>รายการ</th>${QTXT.map(q=>`<th>${q}<br><span class="small muted">จำนวน / มูลค่า</span></th>`).join('')}<th class="n">ตามแผน<br><span class="small muted">จำนวน / บาท</span></th><th class="n">ใช้จริง<br><span class="small muted">จำนวน / บาท</span></th><th class="n">คงเหลือ<br><span class="small muted">จำนวน / บาท</span></th><th>ใช้จริงทั้งปี ${FY}</th></tr>
       ${p.items.map((i,k)=>`<tr data-dk="${k}"><td>${k+1}</td><td>${esc(i.name)}</td>${[0,1,2,3].map(q=>`<td><div class="row" style="gap:4px;flex-wrap:nowrap"><input type="number" step="any" style="width:70px" data-daq="${q}" value="${(i.act[q]&&i.act[q].qty)??''}"><input type="text" inputmode="decimal" class="money" style="width:100px" data-daa="${q}" value="${mv((i.act[q]&&i.act[q].amt)??'')}"></div></td>`).join('')}<td class="n">${dBuy(i)} / ${money(dAmt(i))}</td><td class="n">${dActQty(i)} / ${money(dActAmt(i))}</td><td class="n" style="${dRemAmt(i)<0?'color:var(--bad)':''}">${dRemQty(i)} / ${money(dRemAmt(i))}</td><td style="width:100px"><input type="number" step="any" data-di="actualUse" value="${i.actualUse??''}"></td></tr>`).join('')}
       <tr class="sum"><td></td><td>รวม</td><td colspan="4"></td><td class="n">${money(sum(p.items,dAmt))}</td><td class="n">${money(sum(p.items,dActAmt))}</td><td class="n">${money(sum(p.items,dRemAmt))}</td><td></td></tr></table></div></div>
-     <div class="row" style="margin-bottom:14px"><button class="btn" data-dact="prPlan">พิมพ์แผนปฏิบัติการ</button><button class="btn" data-dact="docPlan">แผนปฏิบัติการ Word</button><button class="btn" data-dact="prSum">พิมพ์สรุปแผน</button><button class="btn" data-dact="docSum">สรุปแผน Word</button><button class="btn" data-dact="xls">ส่งออก Excel (ยา + เวชภัณฑ์)</button><span class="grow"></span><button class="btn danger" data-dact="dropPlan">ลบแผน${DKIND[kind]}ปีนี้</button></div>`;
+     <div class="row" style="margin-bottom:14px"><button class="btn" data-dact="prPlan">พิมพ์แผนปฏิบัติการ</button><button class="btn" data-dact="docPlan">แผนปฏิบัติการ Word</button><button class="btn" data-dact="prSum">พิมพ์สรุปแผน</button><button class="btn" data-dact="docSum">สรุปแผน Word</button><button class="btn" data-dact="xls">ส่งออก Excel (ยา + เวชภัณฑ์)</button><span class="grow"></span><button class="btn danger" data-dact="dropPlan">ลบแผน${DKIND[kind]}${dRoundTxt(FY,RD)||'ปีนี้'}</button></div></div>`;
   }
-  return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">แผนจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ปีงบประมาณ ${FY}</h2>
+  const rs=dRounds();const canNew=!!(dPlan('drug',FY,rs[rs.length-1])||dPlan('supply',FY,rs[rs.length-1]));
+  const rbar=`<div class="card" style="padding:10px 14px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><b style="margin-right:4px">แผนครั้งที่</b>
+   ${rs.map(r=>{const pj=dRoundProj(FY,r),m=dMemo(FY,r);return `<button class="btn sm ${r===RD?'pri':''}" data-dact="round" data-r="${r}" title="${esc(pj)}">ครั้งที่ ${r}${pj?' · '+esc(pj.length>34?pj.slice(0,34)+'…':pj):''}${m.memoNo?' ✓':''}</button>`}).join('')}
+   <button class="btn sm" data-dact="newRound" ${canNew?'':'disabled title="ทำแผนครั้งล่าสุดก่อน"'}>+ เพิ่มแผนครั้งใหม่ (โครงการถัดไป)</button></div>
+   <div class="small muted" style="margin-top:6px">ทำแผนยาและเวชภัณฑ์ได้หลายครั้งในปีงบ ครั้งละ 1 โครงการ (เช่น โครงการที่ต้องซื้อก่อน) แต่ละครั้งมีแผน สรุปแผน และบันทึกขออนุมัติของตัวเอง · ✓ = ใส่เลขที่บันทึกขออนุมัติแล้ว</div></div>`;
+  return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">แผนจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ปีงบประมาณ ${FY}${dRoundTxt(FY,RD)}</h2>
    ${Object.entries(DKIND).map(([k,t])=>`<button class="btn ${kind===k?'pri':''}" data-dact="kind" data-k="${k}">แผน${t} ${dPlan(k)?'('+dPlan(k).items.length+')':''}</button>`).join('')}</div>
-   ${body}
-   <div class="card"><h3 style="margin-top:0">บันทึกขออนุมัติแผนยาและเวชภัณฑ์ที่มิใช่ยา ปีงบ ${FY} (ฉบับเดียวรวมทั้งสองแผน)</h3>
-    <div class="grid2"><div class="field"><label>เลขที่บันทึก</label><input type="text" data-dfy="memoNo" value="${esc(df.memoNo)}"></div><div class="field"><label>ลงวันที่</label><input type="date" data-dfy="date" value="${df.date||''}"></div></div>
+   ${rbar}${body}
+   <div class="card"><h3 style="margin-top:0">บันทึกขออนุมัติแผนยาและเวชภัณฑ์ที่มิใช่ยา ปีงบ ${FY}${dRoundTxt(FY,RD)} (ฉบับเดียวรวมทั้งสองแผนของครั้งนี้)</h3>
+    <div class="grid2"><div class="field"><label>เลขที่บันทึก</label><input type="text" data-dmm="memoNo" data-dmr="${RD}" value="${esc(mm.memoNo)}"></div><div class="field"><label>ลงวันที่</label><input type="date" data-dmm="date" data-dmr="${RD}" value="${mm.date||''}"></div></div>
     <div class="field" style="margin:8px 0"><label>คำสั่งแต่งตั้ง / คณะกรรมการที่ลงนาม (แยกจากแผนปฏิบัติการ)</label><select data-dfy="orderId">${orderOpts(df.orderId,'drug')}</select></div>
     <div class="small muted">${(()=>{const o=dOrder();return `${o.no?'คำสั่งที่ '+esc(o.no)+(o.date?' ลงวันที่ '+thDate(o.date,true):''):'<span style="color:var(--accent)">ยังไม่ได้กรอกเลขที่คำสั่ง</span>'} · กรรมการ: ${o.committee.filter(c=>c.name).map(c=>esc(c.name)+' ('+esc(c.role)+')').join(', ')||'<span style="color:var(--accent)">ยังไม่ได้ใส่ชื่อ</span>'}`})()} · แก้ไขคำสั่งและรายชื่อกรรมการได้ที่แท็บ "2. แผนปฏิบัติการ" ด้านล่าง</div>
     <div class="row" style="margin-top:8px"><span class="grow"></span><button class="btn" data-dact="prMemo">พิมพ์บันทึก</button><button class="btn" data-dact="docMemo">Word</button></div></div>`;
 }
 function dCreate(fromPrev){S.drug.plans.push(dMakePlan(UI.drugKind,fromPrev));save();render()}
-function dMakePlan(kind,fromPrev){
-  const prev=dPlan(kind,FY-1);
-  const p={id:uid('dp'),fy:FY,kind,fund:prev?prev.fund:'เงินรายได้สถาบันพระบรมราชชนก',projectName:prev?prev.projectName:'',supplyType:prev?prev.supplyType||'':(kind==='supply'?'วัสดุการแพทย์ทั่วไป':''),items:[]};
+function dPrevPlan(kind){const ps=dPlansAll(kind,FY-1);if(!ps.length)return null;const seen=new Set();return Object.assign({},ps[0],{items:ps.flatMap(x=>x.items).filter(i=>{const k=i.name.trim();if(seen.has(k))return false;seen.add(k);return true})})}
+function dMakePlan(kind,fromPrev,round){
+  round=round||dRound();const prev=dPrevPlan(kind);const same=dPlan(kind==='drug'?'supply':'drug',FY,round);
+  const p={id:uid('dp'),fy:FY,kind,round,fund:prev?prev.fund:'เงินรายได้สถาบันพระบรมราชชนก',projectName:same?same.projectName:(round===1&&prev?prev.projectName:''),supplyType:prev?prev.supplyType||'':(kind==='supply'?'วัสดุการแพทย์ทั่วไป':''),items:[]};
   if(fromPrev&&prev){const y=histYears();p.items=prev.items.map(o=>{const n=dNewItem(kind);Object.assign(n,{name:o.name,type:o.type,unit:o.unit,price:o.price});
     n.hist[y[0]]=o.hist[y[0]]??null;n.hist[y[1]]=o.hist[y[1]]??null;
     if(o.actualUse!==null&&o.actualUse!==undefined&&o.actualUse!==''){n.hist[y[2]]=num(o.actualUse)}else{n.hist[y[2]]=o.estUse??null;n.histEst=true}
@@ -1652,7 +1668,7 @@ function dImportApply(){const r=DIMP;if(!r)return;const qi=+document.getElementB
     done.push(`${DKIND[k]} ${its.length} รายการ`)});
   UI.drugKind=r.items[0].kind;DIMP=null;save();closeModal();render();toast('บันทึกลงแผนแล้ว: '+done.join(', '))}
 function dRead(el){ // apply single input change
-  const p=dPlan(UI.drugKind);if(!p)return;const tr=el.closest('[data-dk]');const i=tr?p.items[tr.dataset.dk]:null;
+  const box=el.closest('[data-dpid]');const p=box?S.drug.plans.find(x=>x.id===box.dataset.dpid):dPlan(UI.drugKind);if(!p)return;const tr=el.closest('[data-dk]');const i=tr?p.items[tr.dataset.dk]:null;
   const nv=v=>v===''?null:num(v);
   const oldBuy=i?dBuy(i):0;const autoQ=i&&(sum(i.q,num)===0||(num(i.q[0])===oldBuy&&!num(i.q[1])&&!num(i.q[2])&&!num(i.q[3])));
   if(el.dataset.di){i[el.dataset.di]=['estUse','stock','price','actualUse'].includes(el.dataset.di)?nv(el.value):el.value}
@@ -1667,7 +1683,7 @@ function dRead(el){ // apply single input change
 
 /* ---------- print ---------- */
 function dTitle(p,pre){return pre+(p.kind==='drug'?'ยา':'เวชภัณฑ์ที่มิใช่ยา'+(p.supplyType?' ประเภท '+p.supplyType:''))}
-function dHead(p,title){return `<div class="ptitle">${esc(title)}</div><div class="ptitle">หน่วยงาน ${esc(S.settings.org)}  จังหวัด สุรินทร์</div><div class="ptitle">ประจำปีงบประมาณ พ.ศ. ${p.fy}</div>`}
+function dHead(p,title){return `<div class="ptitle">${esc(title)}</div><div class="ptitle">หน่วยงาน ${esc(S.settings.org)}  จังหวัด สุรินทร์</div><div class="ptitle">ประจำปีงบประมาณ พ.ศ. ${p.fy}${dRoundTxt(p.fy,pRound(p))}</div>`}
 function dOrder(fy=FY){return orderFor('drug',dFy(fy).orderId,fy)}
 function dSigs(fy){return sigBlock(dOrder(fy).committee.filter(c=>c.name))}
 function dPlanHTML(p){
@@ -1701,10 +1717,10 @@ function dSumHTML(p){
   return dHead(p,dTitle(p,'สรุปแผนการจัดซื้อ'))+`<table class="pt" style="margin-top:8px">${head}${body}</table>${dSigs(p.fy)}`;
 }
 function dMemoHTML(fy){
-  const s=S.settings,df=dFy(fy);const pd=dPlan('drug',fy),ps=dPlan('supply',fy);
+  const s=S.settings,df=dFy(fy),RD=dRound(fy),mm=dMemo(fy,RD),rt=dRoundTxt(fy,RD);const pd=dPlan('drug',fy),ps=dPlan('supply',fy);
   const P=t=>`<p class="ind">${t}</p>`,bh=t=>`<p class="ind" style="text-indent:1.25cm"><u>${t}</u></p>`;
   const proj=(pd||ps||{}).projectName||'';
-  const subj=`ขออนุมัติแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy} และขออนุญาตนำขึ้นเผยแพร่บนเว็บไซต์ของหน่วยงาน`;
+  const subj=`ขออนุมัติแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy}${rt} และขออนุญาตนำขึ้นเผยแพร่บนเว็บไซต์ของหน่วยงาน`;
   const parts=[pd&&`แผนการจัดซื้อยา จำนวน ${pd.items.length} รายการ เป็นเงิน ${money(sum(pd.items,dAmt))} บาท`,ps&&`แผนการจัดซื้อเวชภัณฑ์ที่มิใช่ยา จำนวน ${ps.items.length} รายการ เป็นเงิน ${money(sum(ps.items,dAmt))} บาท`].filter(Boolean).join(' และ');
   const laws=[`1. พระราชบัญญัติการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ พ.ศ. 2560 มาตรา 11 ให้หน่วยงานของรัฐจัดทำแผนการจัดซื้อจัดจ้างประจำปี และประกาศเผยแพร่ในระบบเครือข่ายสารสนเทศของกรมบัญชีกลางและหน่วยงานของรัฐตามวิธีการที่กรมบัญชีกลางกำหนด และให้ปิดประกาศโดยเปิดเผย ณ สถานที่ปิดประกาศของหน่วยงานของรัฐนั้น`,
    `2. พระราชบัญญัติข้อมูลข่าวสารของราชการ พ.ศ. 2540 มาตรา 9 (8) ที่ระบุหน่วยงานของรัฐต้องจัดให้มีข้อมูลข่าวสารของราชการ เพื่อให้ประชาชนเข้าตรวจดูได้ โดยการจัดทำแผนปฏิบัติการจัดซื้อจัดจ้าง ประจำปีงบประมาณ เสนอผู้บริหารของหน่วยงานอนุมัติ`,
@@ -1713,12 +1729,12 @@ function dMemoHTML(fy){
    `5. ประกาศกระทรวงสาธารณสุข เรื่อง แนวทางในการจัดทำแผนปฏิบัติการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา พ.ศ. 2563 ข้อ 4 แนวทางในการจัดทำแผนปฏิบัติการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา และแบบฟอร์มที่เกี่ยวข้อง ให้เป็นไปตามเอกสารแนบท้ายประกาศฉบับนี้`,
    `6. คำสั่งสถาบันพระบรมราชชนก ที่ 624/2566 ลงวันที่ 7 มีนาคม พ.ศ. 2566 เรื่อง มอบอำนาจการดำเนินการในเรื่องต่าง ๆ ให้ผู้อำนวยการวิทยาลัย ปฏิบัติราชการแทนอธิการบดีสถาบันพระบรมราชชนก ข้อ 2 (2.18) การอนุมัติการจัดทำแผนการจัดซื้อจัดจ้าง การอนุมัติเปลี่ยนแปลงแผนการจัดซื้อจัดจ้าง การมอบหมายให้เป็นหัวหน้าเจ้าหน้าที่หรือเจ้าหน้าที่ ตามกฎหมายว่าด้วยการจัดซื้อจัดจ้างและการบริหารพัสดุภาครัฐ`];
   return `<div class="memo">
-   ${memoHead(df.memoNo,df.date?thDate(df.date,true):'',subj)}
+   ${memoHead(mm.memoNo,mm.date?thDate(mm.date,true):'',subj)}
    ${bh('ความเป็นมา')}${P(`${orderLine(dOrder(fy))}${esc(s.org)} ได้แต่งตั้ง${esc(dOrder(fy).title)} โดยมีหน้าที่ดำเนินการจัดทำแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy} ตามประกาศกระทรวงสาธารณสุขว่าด้วยแนวทางในการจัดทำแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา`)}
-   ${bh('ข้อเท็จจริง')}${P(`บัดนี้ คณะกรรมการฯ ได้ดำเนินการจัดทำแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy}${proj?' ตาม'+esc(proj):''} เรียบร้อยแล้ว ประกอบด้วย${parts} รายละเอียดตามเอกสารที่แนบเรียนมาพร้อมนี้`)}
+   ${bh('ข้อเท็จจริง')}${P(`บัดนี้ คณะกรรมการฯ ได้ดำเนินการจัดทำแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy}${rt}${proj?' ตาม'+esc(proj):''} เรียบร้อยแล้ว ประกอบด้วย${parts} รายละเอียดตามเอกสารที่แนบเรียนมาพร้อมนี้`)}
    ${bh('ข้อกฎหมาย')}${laws.map(P).join('')}
-   ${bh('ข้อพิจารณา')}${P(`เพื่อให้เป็นไปตามกฎหมายและระเบียบที่เกี่ยวข้อง เห็นควรพิจารณาอนุมัติแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy} และอนุญาตให้เผยแพร่บนเว็บไซต์ของหน่วยงาน`)}
-   ${bh('ข้อเสนอ')}${P('จึงเรียนมาเพื่อโปรดพิจารณา หากเห็นชอบขอได้โปรด')}${P(`1. ลงนามอนุมัติแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy}`)}${P('2. อนุญาตให้เผยแพร่บนเว็บไซต์ของหน่วยงาน')}
+   ${bh('ข้อพิจารณา')}${P(`เพื่อให้เป็นไปตามกฎหมายและระเบียบที่เกี่ยวข้อง เห็นควรพิจารณาอนุมัติแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy}${rt} และอนุญาตให้เผยแพร่บนเว็บไซต์ของหน่วยงาน`)}
+   ${bh('ข้อเสนอ')}${P('จึงเรียนมาเพื่อโปรดพิจารณา หากเห็นชอบขอได้โปรด')}${P(`1. ลงนามอนุมัติแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา ประจำปีงบประมาณ พ.ศ. ${fy}${rt}`)}${P('2. อนุญาตให้เผยแพร่บนเว็บไซต์ของหน่วยงาน')}
    ${dSigs(fy)}
    <div style="margin-top:26px;page-break-inside:avoid"><p>เรียน ${esc(s.memoTo||'อธิการบดีสถาบันพระบรมราชชนก')}</p><p style="padding-left:1cm">- อนุมัติแผนการจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยาฯ ตามข้อ 1</p><p style="padding-left:1cm">- อนุญาตให้เผยแพร่บนเว็บไซต์ ตามข้อ 2</p>
    <table class="sigt" width="100%" style="margin-top:24pt"><tr><td align="center" width="50%">(${nm(s.head.name)})<br>${esc(s.head.pos)}<br>หัวหน้าเจ้าหน้าที่</td><td align="center" width="50%">(${nm(s.deputy.name)})<br>${esc(s.deputy.pos)}</td></tr></table>
@@ -1736,7 +1752,7 @@ function dXlsx(){
     sheets.push({name:'แผนปฏิบัติการ'+short,title:[dTitle(p,'แผนปฏิบัติการจัดซื้อ'),'หน่วยงาน '+S.settings.org+'  จังหวัด สุรินทร์','ประจำปีงบประมาณ พ.ศ. '+FY],
       head:['ลำดับที่',k==='drug'?'รายการยา':'รายการเวชภัณฑ์ที่มิใช่ยา','ประเภท','ขนาดบรรจุหน่วยนับ',...hy.map(y=>'อัตราการใช้ ปี '+y),'ประมาณการใช้ในปี '+FY,'ปริมาณคงคลังยกมา','ประมาณการจัดซื้อในปี '+FY,'ราคาต่อหน่วย (บาท)','ประมาณการจัดซื้อปี '+FY+' (บาท)',...QTXT.map(q=>q+' (บาท)'),'ยอดรวมจัดซื้อจริง จำนวน','ยอดรวมจัดซื้อจริง มูลค่า (บาท)','ยอดคงเหลือตามแผน จำนวน','ยอดคงเหลือตามแผน มูลค่า (บาท)'],rows,sumLast:true})});
   if(!sheets.length){toast('ยังไม่มีแผน');return}
-  dl(makeXlsx(sheets),`แผนจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา_${FY}.xlsx`);
+  dl(makeXlsx(sheets),`แผนจัดซื้อยาและเวชภัณฑ์ที่มิใช่ยา_${FY}${dRoundTxt(FY,dRound()).replace(/ /g,'_')}.xlsx`);
 }
 
 /* ---------- events ---------- */
@@ -1744,6 +1760,8 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-dact]');if(!t)return;const a=t.dataset.dact;const p=dPlan(UI.drugKind);
   const A={
     kind:()=>{UI.drugKind=t.dataset.k;render()},
+    round:()=>{UI.drugRoundBy=UI.drugRoundBy||{};UI.drugRoundBy[FY]=+t.dataset.r;render()},
+    newRound:()=>{const n=Math.max(...dRounds())+1;UI.drugExtra=UI.drugExtra||{};(UI.drugExtra[FY]=UI.drugExtra[FY]||[]).push(n);UI.drugRoundBy=UI.drugRoundBy||{};UI.drugRoundBy[FY]=n;render();toast(`เปิดแผนครั้งที่ ${n} แล้ว — กด "ดึงจากโครงการ" แล้วเลือกโครงการ`)},
     create:()=>dCreate(t.dataset.from==='prev'),
     add:()=>{p.items.push(dNewItem(p.kind));save();render()},
     del:()=>{if(!confirm('ลบรายการนี้?'))return;p.items.splice(+t.dataset.k,1);save();render()},
@@ -1762,13 +1780,13 @@ document.addEventListener('click',e=>{
         const it=dNewItem(p.kind);it.name=nm;if(c[1])it.type=c[1];it.unit=c[2]||'';it.price=c[3]?num(th(c[3])):null;
         if(c[4]){const q=num(th(c[4]));it.estUse=q;it.stock=0;it.q=[0,0,0,0];it.q[qi]=q}p.items.push(it);n++});
       if(!n){toast('ไม่พบรายการที่อ่านได้');return}save();closeModal();render();toast(`เพิ่ม ${n} รายการแล้ว`)},
-    dropPlan:()=>{if(!confirm(`ลบแผน${DKIND[UI.drugKind]}ปีงบ ${FY} ทั้งหมด?`))return;S.drug.plans=S.drug.plans.filter(x=>x!==p);save();render()},
+    dropPlan:()=>{if(!confirm(`ลบแผน${DKIND[UI.drugKind]}ปีงบ ${FY}${dRoundTxt(FY,dRound())} ทั้งหมด?`))return;S.drug.plans=S.drug.plans.filter(x=>x!==p);save();render()},
     prPlan:()=>doPrint(dPlanHTML(p),true),
     prSum:()=>doPrint(dSumHTML(p),true),
-    docPlan:()=>{DOCMODE=true;let h;try{h=dPlanHTML(p)}finally{DOCMODE=false}downloadDocHTML(h,`${dTitle(p,'แผนปฏิบัติการจัดซื้อ')}_${FY}.doc`,true)},
-    docSum:()=>{DOCMODE=true;let h;try{h=dSumHTML(p)}finally{DOCMODE=false}downloadDocHTML(h,`${dTitle(p,'สรุปแผนการจัดซื้อ')}_${FY}.doc`,true)},
+    docPlan:()=>{DOCMODE=true;let h;try{h=dPlanHTML(p)}finally{DOCMODE=false}downloadDocHTML(h,`${dTitle(p,'แผนปฏิบัติการจัดซื้อ')}_${FY}${dRoundTxt(FY,pRound(p)).replace(/ /g,'_')}.doc`,true)},
+    docSum:()=>{DOCMODE=true;let h;try{h=dSumHTML(p)}finally{DOCMODE=false}downloadDocHTML(h,`${dTitle(p,'สรุปแผนการจัดซื้อ')}_${FY}${dRoundTxt(FY,pRound(p)).replace(/ /g,'_')}.doc`,true)},
     prMemo:()=>doPrint(dMemoHTML(FY),false),
-    docMemo:()=>{DOCMODE=true;let h;try{h=dMemoHTML(FY)}finally{DOCMODE=false}downloadDocHTML(h,`บันทึกขออนุมัติแผนยาและเวชภัณฑ์_${FY}.doc`)},
+    docMemo:()=>{DOCMODE=true;let h;try{h=dMemoHTML(FY)}finally{DOCMODE=false}downloadDocHTML(h,`บันทึกขออนุมัติแผนยาและเวชภัณฑ์_${FY}${dRoundTxt(FY,dRound()).replace(/ /g,'_')}.doc`)},
     xls:()=>dXlsx(),
     cmAdd:()=>{dFy().committee.push({name:'',pos:'',role:'กรรมการ'});save();render()},
     cmDel:()=>{dFy().committee.splice(+t.dataset.k,1);save();render()},
@@ -1780,6 +1798,7 @@ document.addEventListener('change',e=>{
   if(t.matches('[data-di],[data-dh],[data-dq],[data-daq],[data-daa],[data-dp]')){dRead(t);setTimeout(()=>{const a=document.activeElement;let key=null;
       if(a&&a!==document.body){const card=a.closest('.card');const cards=[...document.querySelectorAll('#view .card')];const at=['di','dh','dq','daq','daa','dp','dfy'].find(x=>a.dataset[x]!==undefined);const row=a.closest('[data-dk]');if(card&&at)key={ci:cards.indexOf(card),sel:(row?`[data-dk="${row.dataset.dk}"] `:'')+`[data-${at}="${a.dataset[at]}"]`}}
       render();if(key){const c=document.querySelectorAll('#view .card')[key.ci];const el=c&&c.querySelector(key.sel);if(el){el.focus();if(el.select)try{el.select()}catch(_){}}}},0);return}
+  if(t.dataset.dmm){const r=+t.dataset.dmr||1;dMemo(FY,r)[t.dataset.dmm]=t.value;if(r===1)dFy()[t.dataset.dmm]=t.value;save();return}
   if(t.dataset.dfy){dFy()[t.dataset.dfy]=t.value;save();if(t.dataset.dfy==='orderId')render();return}
   if(t.dataset.dcm!==undefined){dFy().committee[+t.dataset.dcm][t.dataset.dcmf]=t.value;save();return}
 });
@@ -1894,8 +1913,8 @@ function eqFromItem(p,i){
   Object.assign(n,{projectName:p.name,name:i.name.replace(/^จัด(ซื้อ|จ้าง|เช่า)\s*/,''),qty:i.qty,unit:i.unit,kind:i.kind==='จ้าง'?'จ้าง':'ซื้อ',method:/bidding|ประกวด/.test(i.method||'')?'ประกวดราคา':'เฉพาะเจาะจง',budget:num(i.budget),itemId:i.id,annMonth:mo(ms),signMonth:mo(ms),dlvMonth:''});
   n.seq=Math.max(0,...eqItems().map(x=>x.seq||0))+1;return n;
 }
-function drugFromItem(p,i,kind){
-  let pl=dPlan(kind);if(!pl){pl={id:uid('dp'),fy:FY,kind,fund:'เงินรายได้สถาบันพระบรมราชชนก',projectName:p.name,supplyType:kind==='supply'?'วัสดุการแพทย์ทั่วไป':'',items:[]};S.drug.plans.push(pl)}
+function drugFromItem(p,i,kind,round){
+  round=round||dRound();let pl=dPlan(kind,FY,round);if(!pl){pl={id:uid('dp'),fy:FY,kind,round,fund:'เงินรายได้สถาบันพระบรมราชชนก',projectName:p.name,supplyType:kind==='supply'?'วัสดุการแพทย์ทั่วไป':'',items:[]};S.drug.plans.push(pl)}
   if(pl.items.some(x=>x.fromItem===i.id))return false;
   const n=dNewItem(kind);const q=num(i.qty)||1;Object.assign(n,{name:i.name.replace(/^จัดซื้อ\s*/,''),unit:i.unit,estUse:q,stock:0,price:r2(num(i.budget)/q),q:[q,0,0,0],fromItem:i.id,fromProject:p.name});
   if(!pl.projectName)pl.projectName=p.name;pl.items.push(n);return true;
@@ -1904,9 +1923,12 @@ function openPullProj(target){
   const has=i=>target==='eq'?S.eq.items.some(x=>x.itemId===i.id):S.drug.plans.some(pl=>pl.fy===FY&&pl.kind===target&&pl.items.some(x=>x.fromItem===i.id));
   const rows=[];fyProjects().filter(p=>!p.cancelled&&p.hasBuy!==false).forEach(p=>activeItems(p).forEach(i=>{if(!has(i))rows.push([p,i])}));
   MD={type:'pullproj',target,rows};const T={drug:'แผนยา',supply:'แผนเวชภัณฑ์ที่มิใช่ยา',eq:'แผนครุภัณฑ์'}[target];
+  const isD=target!=='eq',RD=isD?dRound():0,pjs=[...new Set(rows.map(r=>r[0].name))],cur=isD?dRoundProj(FY,RD):'',sel=isD&&pjs.includes(cur)?cur:'';
+  const show=p=>!sel||p.name===sel;
   document.getElementById('modal').innerHTML=`<div class="modal-back"><div class="modal"><div class="mh"><h3>ดึงรายการจากโครงการเข้า${T} ปีงบ ${FY}</h3><button class="btn sm" data-act="close">ปิด</button></div>
   <div class="mb"><p class="small muted">แสดงทุกโครงการที่มีรายการซื้อ/จ้าง/เช่า (ไม่ต้องรอเข้าแผนปฏิบัติการหรือลงชื่อ) · ระบบติ๊กไว้ให้ก่อนตามที่เลือกแผนไว้หรือตามชื่อรายการ</p>
-  ${rows.length?`<table class="t"><tr><th><input type="checkbox" id="ppAll"></th><th>โครงการ</th><th>รายการ</th><th>จำนวน</th><th class="n">งบประมาณ</th><th>สถานะโครงการ</th></tr>${rows.map(([p,i],k)=>`<tr><td><input type="checkbox" class="ppc" value="${k}" ${itemPlans(i).includes(target)?'checked':''}></td><td class="small">${esc(p.name)}</td><td>${esc(i.name)}</td><td class="small">${i.qty??''} ${esc(i.unit||'')}</td><td class="n">${money(i.budget)}</td><td><span class="tag ${STATUS[pStatus(p)][1]}">${STATUS[pStatus(p)][0]}</span></td></tr>`).join('')}</table>`:'<div class="empty">ไม่มีรายการที่ยังไม่ได้ดึง</div>'}</div>
+  ${isD&&rows.length?`<div class="field" style="margin:6px 0 10px"><label>ดึงเข้าแผนครั้งที่ ${RD} — เลือกโครงการ (ทำแผนครั้งละ 1 โครงการ)</label><select id="ppProj"><option value="">ทุกโครงการ</option>${pjs.map(n=>`<option ${n===sel?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`:''}
+  ${rows.length?`<table class="t"><tr><th><input type="checkbox" id="ppAll"></th><th>โครงการ</th><th>รายการ</th><th>จำนวน</th><th class="n">งบประมาณ</th><th>สถานะโครงการ</th></tr>${rows.map(([p,i],k)=>`<tr data-pp="${esc(p.name)}" ${show(p)?'':'style="display:none"'}><td><input type="checkbox" class="ppc" value="${k}" data-def="${itemPlans(i).includes(target)?1:0}" ${show(p)&&itemPlans(i).includes(target)?'checked':''}></td><td class="small">${esc(p.name)}</td><td>${esc(i.name)}</td><td class="small">${i.qty??''} ${esc(i.unit||'')}</td><td class="n">${money(i.budget)}</td><td><span class="tag ${STATUS[pStatus(p)][1]}">${STATUS[pStatus(p)][0]}</span></td></tr>`).join('')}</table>`:'<div class="empty">ไม่มีรายการที่ยังไม่ได้ดึง</div>'}</div>
   <div class="mf"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="pullProjDo">ดึงที่เลือก</button></div></div></div>`;
 }
 function pullProjDo(){
@@ -2086,7 +2108,8 @@ document.addEventListener('change',e=>{
   if(t.id==='repProj'){UI.repProject=t.value;render();return}
   if(t.id==='repFund'){UI.repFund=t.value;render();return}
   if(t.dataset&&t.dataset.ires){for(const p of S.projects){const i=p.items.find(x=>x.id===t.dataset.ires);if(i){i[t.dataset.iresf]=t.value;save();if(t.dataset.iresf==='resOk')render();break}}return}
-  if(t.id==='ppAll'){document.querySelectorAll('.ppc').forEach(x=>x.checked=t.checked);return}
+  if(t.id==='ppAll'){document.querySelectorAll('.ppc').forEach(x=>{if(x.closest('tr').style.display!=='none')x.checked=t.checked});return}
+  if(t.id==='ppProj'){document.querySelectorAll('tr[data-pp]').forEach(tr=>{const on=!t.value||tr.dataset.pp===t.value;tr.style.display=on?'':'none';const c=tr.querySelector('.ppc');c.checked=on&&c.dataset.def==='1'});return}
   if(t.id==='cpAll'){document.querySelectorAll('.cp').forEach(x=>x.checked=t.checked);return}
   if(t.classList.contains('selall')){document.querySelectorAll('.sel-'+t.dataset.cls).forEach(x=>x.checked=t.checked);return}
   if(t.dataset.o&&(t.dataset.of||t.dataset.oplan||t.dataset.ocm!==undefined)){const o=S.orders.find(x=>x.id===t.dataset.o);if(t.dataset.of)o[t.dataset.of]=t.value;else if(t.dataset.oplan){const st=new Set(o.plans);t.checked?st.add(t.dataset.oplan):st.delete(t.dataset.oplan);o.plans=[...st]}else o.committee[+t.dataset.ocm][t.dataset.ocmf]=t.value;save();return}
