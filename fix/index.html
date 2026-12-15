@@ -785,7 +785,7 @@ function viewJobDetail(id) {
     "<div>เจ้าหน้าที่พัสดุ: " + esc(dash(r.warehouseStaff)) + "</div><div>วันที่พัสดุส่งกลับช่าง: " + fmtDate(r.warehouseDoneDate) + "</div>" +
     "<div>วันที่เสร็จสิ้น: " + fmtDate(r.completedDate) + "</div><div>ระยะเวลารวม: " + (r.completedDate ? daysBetween(r.createdAt, r.completedDate) + " วัน" : "-") + "</div></div>" +
     (isVeh(r) ? '<div style="margin-top:12px"><b>ข้อมูลรถ</b>' + vehDetailHTML(r) + "</div>" : "") +
-    ((isAdmin() || isStaff()) && r.status !== "cancelled" ? '<div style="margin-top:14px"><button class="btn btn-sky btn-sm" onclick="openLineShare(\'' + r.id + '\')">💬 ส่งข้อความ LINE</button> ' + (isVeh(r) ? vehMemoBtn(r) : printFormBtn(r)) + ' <span class="hint">เลือกผู้รับจากเพื่อนใน LINE ของท่านเอง</span></div>' : "") +
+    ((isAdmin() || isStaff()) && r.status !== "cancelled" ? '<div style="margin-top:14px"><button class="btn btn-sky btn-sm" onclick="openLineShare(\'' + r.id + '\')">💬 ส่งข้อความ LINE</button> ' + (isVeh(r) ? vehMemoBtn(r) : printFormBtn(r) + " " + matBtn(r)) + ' <span class="hint">เลือกผู้รับจากเพื่อนใน LINE ของท่านเอง</span></div>' : "") +
     '<h3 style="margin-top:16px">ประวัติการดำเนินการ</h3><div id="histBox" class="hint">กำลังโหลด...</div></div></div></div>';
   rpc("fix_history_of", { p_id: id }).then(function (h) {
     var box = $("histBox"); if (!box) return;
@@ -1092,11 +1092,87 @@ function openModal(type, id, title, opts) {
   opts = opts || {}; MODAL = { type: type, id: id };
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box"><div class="modal-head"><h3>' + esc(title) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
     (opts.numberLabel ? '<label class="field"><span class="lab">' + esc(opts.numberLabel) + '<span class="req"> *</span></span><input type="text" id="modalNo" class="inp" maxlength="60" placeholder="' + attr(opts.numberPlaceholder || "") + '"' + (type === "warehouseStart" ? ' oninput="whNoCheck()"' : "") + '></label>' + (type === "warehouseStart" ? '<div id="whNoHint" class="hint" style="margin:-6px 0 12px">⏳ กำลังดูเลขล่าสุดในทะเบียนคุมการแจ้งซ่อม...</div>' : "") : "") +
-    (opts.selectLabel ? '<label class="field"><span class="lab">' + esc(opts.selectLabel) + '<span class="req"> *</span></span><select id="modalSelect" class="inp"><option value="">-- เลือก --</option>' + (opts.selectOptions || []).map(function (o) { return '<option value="' + attr(o) + '">' + esc(o) + "</option>"; }).join("") + "</select></label>" : "") +
+    (type === "warehouseStart" ? '<div id="ahBox" class="card" style="padding:10px;margin-bottom:12px;background:#f8fafc"><div class="hint">⏳ กำลังโหลดประวัติการซ่อมของครุภัณฑ์...</div></div>' : "") +
+    (opts.selectLabel ? '<label class="field"><span class="lab">' + esc(opts.selectLabel) + '<span class="req"> *</span></span><select id="modalSelect" class="inp"' + (type === "techSendWarehouse" ? ' onchange="matToggle()"' : "") + '><option value="">-- เลือก --</option>' + (opts.selectOptions || []).map(function (o) { return '<option value="' + attr(o) + '">' + esc(o) + "</option>"; }).join("") + "</select></label>" : "") +
+    (type === "techSendWarehouse" ? '<div id="matWrap" style="display:none;margin-bottom:12px"></div>' : "") +
     '<label class="field"><span class="lab">วันที่<span class="req"> *</span></span><input type="date" id="modalDate" class="inp" value="' + todayInput() + '" max="' + todayInput() + '"></label>' +
     '<div id="modalMsg" class="msg" role="alert"></div><button class="btn btn-primary btn-block" id="modalOk" onclick="modalConfirm()">ยืนยัน</button></div></div></div>';
-  if (type === "warehouseStart") whLastNoFill();
+  if (type === "warehouseStart") { whLastNoFill(); ahLoad(id, "ahBox"); }
+  if (type === "techSendWarehouse") { MAT = { id: id, rows: [], loaded: false }; matLoad(); }
 }
+/* ---------- รายการวัสดุที่ช่างขอซื้อ/ขอเบิก (เก็บใน print_fields.materials ใช้ร่วมกับใบส่งซ่อม) ---------- */
+var MAT = null, MAT_MAX = 8;
+function matSplit(q) { var m = String(q || "").trim().match(/^([0-9]+(?:\.[0-9]+)?)\s*(.*)$/); return m ? { qty: m[1], unit: m[2] } : { qty: "", unit: String(q || "").trim() }; }
+async function matLoad() {
+  var id = MAT && MAT.id; if (!id) return;
+  try { var info = await rpc("fix_print_get", { p_id: id }); if (!MAT || MAT.id !== id) return; MAT.rows = ((info.fields || {}).materials || []).map(function (m) { var q = matSplit(m.qty); return { name: m.name || "", qty: q.qty, unit: q.unit, price: m.price || "" }; }); }
+  catch (e) { if (MAT) MAT.rows = []; }
+  if (!MAT || MAT.id !== id) return; MAT.loaded = true; if (!MAT.rows.length) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matToggle();
+}
+function matToggle() { var w = $("matWrap"), s = $("modalSelect"); if (!w) return; var on = s && REASONS_RETURN_TO_TECH.indexOf(s.value) >= 0; w.style.display = on ? "" : "none"; if (on) w.innerHTML = matEditorHTML(s.value); }
+function matEditorHTML(reason) {
+  if (!MAT || !MAT.loaded) return '<div class="hint">⏳ กำลังโหลดรายการวัสดุ...</div>';
+  var verb = reason === "จัดซื้อวัสดุ" ? "ขอซื้อ" : reason === "เบิกวัสดุในคลัง" ? "ขอเบิก" : "ขอซื้อ/ขอเบิก";
+  return '<div class="lab" style="margin-bottom:4px">รายการวัสดุที่' + verb + '<span class="req"> *</span></div><div style="overflow-x:auto"><table class="simple" style="width:100%"><thead><tr><th style="width:36px">ที่</th><th>รายการ</th><th style="width:90px">จำนวน</th><th style="width:90px">หน่วย</th><th style="width:40px"></th></tr></thead><tbody>' +
+    MAT.rows.map(function (m, i) { return "<tr><td>" + (i + 1) + '</td><td><input class="inp" maxlength="150" value="' + attr(m.name) + '" placeholder="เช่น หลอดไฟ LED 18W" oninput="MAT.rows[' + i + '].name=this.value"></td><td><input class="inp" type="number" min="0" step="any" value="' + attr(m.qty) + '" oninput="MAT.rows[' + i + '].qty=this.value"></td><td><input class="inp" maxlength="20" value="' + attr(m.unit) + '" placeholder="หลอด" oninput="MAT.rows[' + i + '].unit=this.value"></td><td><button type="button" class="btn btn-ghost btn-sm" title="ลบแถว" onclick="matDel(' + i + ')">✕</button></td></tr>'; }).join("") +
+    "</tbody></table></div>" + (MAT.rows.length < MAT_MAX ? '<button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="matAdd()">+ เพิ่มรายการ</button>' : '<div class="hint">ได้สูงสุด ' + MAT_MAX + " รายการ (ตามช่องในใบส่งซ่อม)</div>") +
+    '<div class="hint" style="margin-top:4px">รายการนี้แสดงในใบส่งซ่อมและส่งเข้าทะเบียนคุมการแจ้งซ่อมให้พัสดุ · ราคาให้พัสดุกรอก · ช่างและพัสดุแก้ไขภายหลังได้ที่ปุ่ม "📦 รายการวัสดุ" (ทะเบียนคุมอัปเดตตาม)</div>';
+}
+function matRerender() { var w = $("matWrap"), s = $("modalSelect"); if (w) w.innerHTML = matEditorHTML(s ? s.value : (MAT && MAT.reason) || ""); }
+function matAdd() { if (MAT.rows.length < MAT_MAX) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matRerender(); }
+function matDel(i) { MAT.rows.splice(i, 1); if (!MAT.rows.length) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matRerender(); }
+/* null = มีแถวกรอกไม่ครบ · คงราคาเดิมตามตำแหน่ง (ฝั่งเซิร์ฟเวอร์ใช้ราคาเดิมอยู่แล้วสำหรับช่าง) */
+function matCollect() {
+  var out = [], bad = false;
+  MAT.rows.forEach(function (m) { var n = String(m.name || "").trim(), q = String(m.qty || "").trim(), u = String(m.unit || "").trim();
+    if (!n && !q && !u) return; if (!n || !q || !(Number(q) > 0)) { bad = true; return; } out.push({ name: n, qty: (q + " " + u).trim(), price: m.price || "" }); });
+  return bad ? null : out;
+}
+function matCanEdit(r) { return !!r && (isAdmin() || r.iAmTech || canAct("warehouse")) && REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0 && ["tech_done", "warehouse_in_progress", "tech_final_repair"].indexOf(r.status) >= 0; }
+function matBtn(r) { return r && REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0 && r.status !== "cancelled" && (matCanEdit(r) || canAct("warehouse") || hasGroup("dispatcher")) ? "<button class=\"btn btn-ghost btn-sm\" onclick=\"openMatModal('" + r.id + "')\">📦 รายการวัสดุ</button>" : ""; }
+async function openMatModal(id) {
+  var r = find(id); if (!r) return; var edit = matCanEdit(r);
+  MODAL = null; MAT = { id: id, rows: [], loaded: false, reason: r.warehouseReason };
+  $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:640px"><div class="modal-head"><h3>📦 รายการวัสดุ — ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
+    '<p class="hint">' + esc(r.itemName) + " · เงื่อนไข: " + esc(r.warehouseReason) + (r.warehouseNo ? " · เลขพัสดุ " + esc(r.warehouseNo) : "") + "</p>" +
+    '<div id="matWrap"><div class="hint">⏳ กำลังโหลด...</div></div><div id="modalMsg" class="msg" role="alert"></div>' +
+    (edit ? '<button class="btn btn-primary btn-block" id="modalOk" onclick="matSave()">บันทึกรายการวัสดุ</button>' : '<p class="hint">แก้ไขรายการได้เฉพาะช่างผู้รับผิดชอบและเจ้าหน้าที่พัสดุ</p>') + "</div></div></div>";
+  try { var info = await rpc("fix_print_get", { p_id: id }); MAT.rows = ((info.fields || {}).materials || []).map(function (m) { var q = matSplit(m.qty); return { name: m.name || "", qty: q.qty, unit: q.unit, price: m.price || "" }; }); } catch (e) { MAT.rows = []; }
+  MAT.loaded = true; if (!$("matWrap")) return;
+  if (edit) { if (!MAT.rows.length) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matRerender(); }
+  else $("matWrap").innerHTML = MAT.rows.length ? '<table class="simple" style="width:100%"><thead><tr><th>ที่</th><th>รายการ</th><th>จำนวน</th><th>ราคา (บาท)</th></tr></thead><tbody>' + MAT.rows.map(function (m, i) { return "<tr><td>" + (i + 1) + "</td><td>" + esc(m.name) + "</td><td>" + esc((m.qty + " " + m.unit).trim()) + "</td><td>" + esc(m.price ? pfMoney(m.price) : "-") + "</td></tr>"; }).join("") + "</tbody></table>" : '<div class="hint">ช่างยังไม่ได้ระบุรายการวัสดุ</div>';
+}
+async function matSave() {
+  var rows = matCollect(), bad = function (m) { $("modalMsg").textContent = m; };
+  if (rows === null) return bad("กรอกรายการวัสดุให้ครบ (ชื่อรายการ และจำนวน) หรือกด ✕ ลบแถวที่ไม่ใช้");
+  if (!rows.length) return bad("ต้องมีรายการวัสดุอย่างน้อย 1 รายการ");
+  $("modalOk").disabled = true;
+  try { await rpc("fix_print_save", { p_id: MAT.id, p_fields: { materials: rows } }); } catch (e) { $("modalOk").disabled = false; return bad("บันทึกไม่สำเร็จ: " + errMsg(e)); }
+  closeModal(); showToast("บันทึกรายการวัสดุแล้ว" + (find(MAT.id) && find(MAT.id).warehouseNo ? " (อัปเดตในทะเบียนคุมการแจ้งซ่อมแล้ว)" : ""));
+}
+
+/* ---------- ประวัติการซ่อมของครุภัณฑ์ (จากระบบทะเบียนครุภัณฑ์) ใช้กรอกใบส่งซ่อมตัวจริง ---------- */
+function ahMoney(v) { var n = Number(v) || 0; return n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function ahThDate(iso) { var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Number(m[3]) + " " + PF_MONTHS[Number(m[2]) - 1] + " " + (Number(m[1]) + 543) : (iso || "-"); }
+async function ahLoad(id, boxId, full) {
+  var r = find(id), box = $(boxId); if (!box || !r) return;
+  if (!r.assetNo) { box.innerHTML = '<b>📜 ประวัติการซ่อม</b><div class="hint">งานนี้ไม่ได้ระบุเลขครุภัณฑ์ — ประวัติการซ่อม จำนวน 0 ครั้ง (หรือตรวจจากทะเบียนครุภัณฑ์เอง)</div>'; return; }
+  var h; try { h = await rpc("fix_asset_history", { p_id: id }); } catch (e) { if ($(boxId)) $(boxId).innerHTML = '<div class="hint">โหลดประวัติการซ่อมไม่ได้ (' + esc(errMsg(e)) + ")</div>"; return; }
+  box = $(boxId); if (!box) return;
+  var L = h.last, items = (h.items || []).slice().reverse();
+  box.innerHTML = '<b>📜 ประวัติการซ่อม (สำหรับกรอกใบส่งซ่อม)</b><div style="margin-top:4px">' + esc(h.assetNo) + (h.assetName ? " · " + esc(h.assetName) : "") + (h.inRegister ? "" : ' <span style="color:#b45309">(ไม่พบในทะเบียนครุภัณฑ์)</span>') + "</div>" +
+    '<div style="margin-top:4px;font-size:15px">ประวัติการซ่อม จำนวน <b>' + h.count + "</b> ครั้ง ยอดเงินรวม <b>" + ahMoney(h.total) + "</b> บาท</div>" +
+    (L ? '<div style="margin-top:4px">ซ่อมครั้งล่าสุด: <b>' + esc(ahThDate(L.date)) + "</b> — " + esc(L.item || "-") + " · " + ahMoney(L.amount) + ' บาท <span class="hint">(' + esc(L.src) + ")</span></div>" : '<div class="hint" style="margin-top:4px">ยังไม่มีประวัติการซ่อม</div>') +
+    (full && items.length ? '<div style="overflow-x:auto;margin-top:8px"><table class="simple" style="width:100%"><thead><tr><th>วันที่</th><th>รายการ</th><th>จำนวนเงิน</th><th>ที่มา</th></tr></thead><tbody>' + items.map(function (x) { return "<tr><td>" + esc(ahThDate(x.date)) + "</td><td>" + esc(x.item || "-") + "</td><td>" + ahMoney(x.amount) + "</td><td>" + esc(x.src) + "</td></tr>"; }).join("") + "</tbody></table></div>" : "") +
+    '<div class="hint" style="margin-top:4px">นับจากทะเบียนคุมการแจ้งซ่อม + ประวัติที่เพิ่มในบัตรครุภัณฑ์ (ไม่นับงานนี้)</div>';
+}
+function ahBtn(r) { return r && r.assetNo && (canAct("warehouse") || hasGroup("dispatcher")) ? "<button class=\"btn btn-ghost btn-sm\" onclick=\"openAhModal('" + r.id + "')\">📜 ประวัติซ่อม</button>" : ""; }
+function openAhModal(id) {
+  var r = find(id); if (!r) return; MODAL = null;
+  $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:720px"><div class="modal-head"><h3>📜 ประวัติซ่อม — ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body"><div id="ahFull"><div class="hint">⏳ กำลังโหลด...</div></div></div></div></div>';
+  ahLoad(id, "ahFull", true);
+}
+
 var WH_NO = null;
 async function whLastNoFill() {
   var h = $("whNoHint"); if (!h) return;
@@ -1118,6 +1194,12 @@ async function modalConfirm() {
   var no = $("modalNo") ? $("modalNo").value.trim() : "", sel = $("modalSelect") ? $("modalSelect").value : "", bad = function (m) { $("modalMsg").textContent = m; };
   if ($("modalNo") && !no) return bad("กรุณากรอกเลขที่");
   if ($("modalSelect") && !sel) return bad("กรุณาเลือกเงื่อนไข");
+  if (t === "techSendWarehouse" && REASONS_RETURN_TO_TECH.indexOf(sel) >= 0) {
+    var mrows = matCollect(); if (mrows === null) return bad("กรอกรายการวัสดุให้ครบ (ชื่อรายการ และจำนวน) หรือกด ✕ ลบแถวที่ไม่ใช้");
+    if (!mrows.length) return bad("กรุณาระบุรายการวัสดุและจำนวนที่จะขอ" + (sel === "จัดซื้อวัสดุ" ? "ซื้อ" : "เบิก") + " อย่างน้อย 1 รายการ");
+    $("modalOk").disabled = true;
+    try { await rpc("fix_print_save", { p_id: id, p_fields: { materials: mrows } }); } catch (e) { $("modalOk").disabled = false; return bad("บันทึกรายการวัสดุไม่สำเร็จ: " + errMsg(e)); }
+  }
   if (t === "warehouseStart" && WH_NO && (WH_NO.used || []).indexOf(no) >= 0 && !confirm("เลขพัสดุ " + no + " ถูกใช้แล้วในปีงบนี้ ต้องการใช้เลขนี้ต่อหรือไม่?")) return;
   $("modalOk").disabled = true;
   var map = {
@@ -1405,8 +1487,8 @@ function warehouseHTML() {
   var back = REQS.filter(function (r) { return r.status === "tech_final_repair"; }).slice(0, 10), done = REQS.filter(function (r) { return r.status === "completed" && (r.completionPath === "warehouse" || r.completionPath === "technician_after_warehouse"); }).slice(0, 15);
   var none = '<div class="hint">ไม่มีงาน</div>';
   return '<div class="card" style="margin-bottom:18px"><h2>📦 งานพัสดุ</h2><p class="hint">เฉพาะงานที่ช่างซ่อมเองไม่ได้และต้องเบิก/จัดซื้อ/จ้าง/แทงชำรุด จึงจะมาถึงขั้นนี้ — กรณี "เบิกวัสดุในคลัง" และ "จัดซื้อวัสดุ" เมื่อจัดเตรียมเสร็จจะส่งกลับให้ช่างซ่อมขั้นสุดท้าย</p>' + (!editable ? readonlyBanner("เจ้าหน้าที่พัสดุ") : "") +
-    "<h3>รอดำเนินการ (" + toStart.length + ")</h3>" + (toStart.length === 0 ? none : toStart.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(เลขช่าง ' + esc(dash(r.repairOrderNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · ช่างส่งเมื่อ " + fmtDate(r.techSentDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + vehMemoBtn(r) + (editable ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseStart','" + r.id + "','รับเรื่อง — กรอกเลขพัสดุ',{numberLabel:'เลขพัสดุ (กรอกเอง)',numberPlaceholder:'เช่น 073/70'})\">รับเรื่อง (อยู่ระหว่างดำเนินการ)</button>" : "") + "</div>"); }).join("")) +
-    '<h3 style="margin-top:16px">อยู่ระหว่างดำเนินการ (' + inprog.length + ")</h3>" + (inprog.length === 0 ? none : inprog.map(function (r) { var ret = REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0; return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(' + esc(dash(r.warehouseNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · รับเรื่องเมื่อ " + fmtDate(r.warehouseReceivedDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + (editable && isVeh(r) ? vehMemoBtn(r) + "<button class=\"btn btn-primary btn-sm\" onclick=\"openVehClose('" + r.id + "')\">ปิดงานซ่อมรถ (บันทึกประวัติรถ)</button>" : "") + (editable && !isVeh(r) ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseComplete','" + r.id + "','" + (ret ? "จัดเตรียมเสร็จ — ส่งต่อช่างซ่อมขั้นสุดท้าย" : "บันทึกว่าเสร็จสิ้น") + "')\">" + (ret ? "จัดเตรียมเสร็จ (ส่งต่อช่าง)" : "เสร็จสิ้น") + "</button>" : "") + "</div>"); }).join("")) +
+    "<h3>รอดำเนินการ (" + toStart.length + ")</h3>" + (toStart.length === 0 ? none : toStart.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(เลขช่าง ' + esc(dash(r.repairOrderNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · ช่างส่งเมื่อ " + fmtDate(r.techSentDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + vehMemoBtn(r) + ahBtn(r) + matBtn(r) + (editable ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseStart','" + r.id + "','รับเรื่อง — กรอกเลขพัสดุ',{numberLabel:'เลขพัสดุ (กรอกเอง)',numberPlaceholder:'เช่น 073/70'})\">รับเรื่อง (อยู่ระหว่างดำเนินการ)</button>" : "") + "</div>"); }).join("")) +
+    '<h3 style="margin-top:16px">อยู่ระหว่างดำเนินการ (' + inprog.length + ")</h3>" + (inprog.length === 0 ? none : inprog.map(function (r) { var ret = REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0; return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(' + esc(dash(r.warehouseNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · รับเรื่องเมื่อ " + fmtDate(r.warehouseReceivedDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + ahBtn(r) + matBtn(r) + (editable && isVeh(r) ? vehMemoBtn(r) + "<button class=\"btn btn-primary btn-sm\" onclick=\"openVehClose('" + r.id + "')\">ปิดงานซ่อมรถ (บันทึกประวัติรถ)</button>" : "") + (editable && !isVeh(r) ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseComplete','" + r.id + "','" + (ret ? "จัดเตรียมเสร็จ — ส่งต่อช่างซ่อมขั้นสุดท้าย" : "บันทึกว่าเสร็จสิ้น") + "')\">" + (ret ? "จัดเตรียมเสร็จ (ส่งต่อช่าง)" : "เสร็จสิ้น") + "</button>" : "") + "</div>"); }).join("")) +
     '<h3 style="margin-top:16px">ส่งต่อช่างแล้ว รอช่างซ่อมขั้นสุดท้าย (' + back.length + ")</h3>" + fullHistoryTable(back, "งานส่งต่อช่าง") + '</div><div class="card"><h3>งานที่เสร็จสิ้นแล้ว</h3>' + fullHistoryTable(done, "งานพัสดุที่เสร็จสิ้นแล้ว") + "</div>";
 }
 
