@@ -277,7 +277,7 @@ async function act(fn, args, okMsg, closeIt) {
 async function reload(quiet) {
   try { REQS = await rpc("fix_list"); } catch (e) { if (!quiet) showToast(errMsg(e), true); return; }
   if (!$("viewBody")) return;
-  if (ROLE === "requester") refreshReqList(); else if (ROLE !== "admin" && ROLE !== "assets") renderView();
+  if (ROLE === "requester") { refreshReqList(); if ($("selfWriterBox")) $("selfWriterBox").innerHTML = selfWriterInner(); } else if (ROLE !== "admin" && ROLE !== "assets") renderView();
 }
 
 /* ---------- หน้าจอ: เข้าสู่ระบบ / ผู้เยี่ยมชม ---------- */
@@ -1223,8 +1223,15 @@ function refreshAssetList() {
 
 /* ---------- ผู้แจ้งซ่อม ---------- */
 function opts(arr, sel) { return (arr || []).map(function (x) { return '<option value="' + attr(x) + '"' + (sel === x ? " selected" : "") + ">" + esc(x) + "</option>"; }).join(""); }
+function selfWriterHTML() { return '<div id="selfWriterBox">' + selfWriterInner() + "</div>"; }
+function selfWriterInner() {
+  var q = REQS.filter(function (r) { return r.iAmWriter && r.status === "assigned" && !isVeh(r); });
+  if (!q.length) return "";
+  return '<div class="card" style="margin-bottom:18px;border:2px solid #f59e0b;background:#fffbeb"><h2>📋 งานที่คุณต้องเขียนใบส่งซ่อม (' + q.length + ')</h2><p class="hint">ส่วนกลางมอบหมายให้คุณ (ผู้แจ้ง/ผู้ดูแลครุภัณฑ์) เขียนใบส่งซ่อมเอง: กด "🖨️ ใบส่งซ่อม" ตรวจข้อมูลแล้วพิมพ์ ลงชื่อ นำส่งช่าง แล้วกด "บันทึกส่งซ่อมแล้ว"</p>' +
+    q.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">ช่าง ' + esc((r.assignedTechnicians || []).join(", ")) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + printFormBtn(r) + "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('writerSend','" + r.id + "','บันทึกวันที่ส่งซ่อม')\">บันทึกส่งซ่อมแล้ว</button></div>"); }).join("") + "</div>";
+}
 function requesterHTML() {
-  return '<div class="grid grid-2"><div class="card"><h2>➕ แจ้งซ่อมใหม่</h2><p class="hint">ผู้แจ้งดึงจากบัญชีที่เข้าสู่ระบบ วันที่/เวลาและเลขแจ้งซ่อมออกให้อัตโนมัติ</p><form id="reqForm" autocomplete="off">' +
+  return selfWriterHTML() + '<div class="grid grid-2"><div class="card"><h2>➕ แจ้งซ่อมใหม่</h2><p class="hint">ผู้แจ้งดึงจากบัญชีที่เข้าสู่ระบบ วันที่/เวลาและเลขแจ้งซ่อมออกให้อัตโนมัติ</p><form id="reqForm" autocomplete="off">' +
     '<div class="lock-note" style="margin-bottom:12px">👤 ผู้แจ้ง: ' + esc(ME.name) + (ME.position ? " (" + esc(ME.position) + ")" : "") + "</div>" +
     '<label class="field"><span class="lab">เบอร์โทรศัพท์<span class="req"> *</span></span><input type="tel" id="reqPhone" class="inp" maxlength="15" placeholder="08xxxxxxxx" required></label>' +
     '<label class="field"><span class="lab">หมวดหมู่งานซ่อม<span class="req"> *</span></span><select id="reqCategory" class="inp" onchange="reqCatChange()" required>' + opts(SET.categories) + '<option value="' + VEH_CAT + '">🚗 ยานพาหนะ (รถยนต์ / รถจักรยานยนต์)</option><option value="__other">อื่นๆ (ระบุเอง)</option></select></label>' + vehFormHTML() +
@@ -1335,7 +1342,7 @@ function centralHTML() {
     (queue.length === 0 ? '<div class="empty">✅<br>ไม่มีงานรอมอบหมายในขณะนี้</div>' : queue.map(function (r) {
       var sug = (SET.category_tech || {})[r.category] || "", owns = areaOwners(r), own = owns.join(" / "), ow = owns.map(writerByName).filter(Boolean)[0]; if (!ASSIGN_PICKS[r.id]) ASSIGN_PICKS[r.id] = { writer: ow ? ow.email : "", techs: sug ? [sug] : [] }; var pick = ASSIGN_PICKS[r.id];
       return '<div class="assign-row"><div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">' + whoCell(r) + " (" + esc(dash(r.requesterPosition)) + ") · " + esc(dash(r.location)) + '</div><div class="req-sub">หมวด: ' + esc(r.category) + " · แจ้งเมื่อ " + fmtDateTime(r.createdAt) + '</div><div style="margin-top:6px">' + detailBtn(r.id) + "</div></div>" +
-        '<div><label class="lab">ผู้เขียนใบส่งซ่อม' + (own ? ' <span style="color:#c2410c;font-weight:600">(ผู้รับผิดชอบพื้นที่: ' + esc(own) + (ow ? "" : " — ไม่อยู่ในรายชื่อผู้เขียนในระบบ") + ")</span>" : "") + '</label><select class="inp" ' + (editable ? "" : "disabled") + " onchange=\"setWriterPick('" + r.id + '\',this.value)"><option value="">เลือก...</option>' + (RESP.writers || []).map(function (w) { return '<option value="' + attr(w.email) + '"' + (pick.writer === w.email ? " selected" : "") + ">" + esc(w.name) + "</option>"; }).join("") + "</select></div>" +
+        '<div><label class="lab">ผู้เขียนใบส่งซ่อม' + (own ? ' <span style="color:#c2410c;font-weight:600">(ผู้รับผิดชอบพื้นที่: ' + esc(own) + (ow ? "" : " — ไม่อยู่ในรายชื่อผู้เขียนในระบบ") + ")</span>" : "") + '</label><select class="inp" ' + (editable ? "" : "disabled") + " onchange=\"setWriterPick('" + r.id + '\',this.value)"><option value="">เลือก...</option><option value="__requester"' + (pick.writer === "__requester" ? " selected" : "") + '>👤 ผู้แจ้งซ่อมเขียนเอง' + (r.requesterName ? " (" + esc(r.requesterName) + ")" : "") + "</option>" + (RESP.writers || []).map(function (w) { return '<option value="' + attr(w.email) + '"' + (pick.writer === w.email ? " selected" : "") + ">" + esc(w.name) + "</option>"; }).join("") + "</select></div>" +
         '<div style="width:100%"><label class="lab">ช่างผู้รับผิดชอบ (1-2 คน) ' + (sug ? "(แนะนำตามหมวด)" : "") + '</label><div class="tech-check-list">' + (RESP.technicians || []).map(function (t) { return '<label><input type="checkbox" ' + (editable ? "" : "disabled") + (pick.techs.indexOf(t.email) >= 0 ? " checked" : "") + " onchange=\"toggleTechPick('" + r.id + "'," + jsAttr(t.email) + ',this.checked)"> ' + esc(t.name) + "</label>"; }).join("") + "</div>" +
         (editable ? '<button id="assignBtn-' + r.id + '" class="btn btn-primary btn-sm" style="margin-top:6px" ' + ((!pick.writer || !pick.techs.length) ? "disabled" : "") + " onclick=\"assignRequest('" + r.id + "')\">มอบหมาย</button>" : "") + "</div></div>";
     }).join("")) + "</div>";
