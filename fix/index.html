@@ -410,7 +410,7 @@ async function afterLogin() {
   try { REQS = await rpc("fix_list"); } catch (e) { REQS = []; }
   ROLE = "requester"; renderShell(); startPoll(); openDeepLink(); loadSurvey(); loadArea().then(function () { if (ROLE === "central") renderView(); });
 }
-async function logout() { stopPoll(); await sb.auth.signOut(); ME = null; REQS = []; PRINT_REP = null; ASSETS = null; SET = {}; RESP = {}; MEMBERS = []; EXPANDED = null; ASSIGN_PICKS = {}; IDENTITY = ""; ROLE = "requester"; closeGate(); showLogin(); }
+async function logout() { stopPoll(); await sb.auth.signOut(); ME = null; REQS = []; PRINT_REP = null; ASSETS = null; SET = {}; RESP = {}; MEMBERS = []; MEMBER_PICK = null; EXPANDED = null; ASSIGN_PICKS = {}; IDENTITY = ""; ROLE = "requester"; closeGate(); showLogin(); }
 function startPoll() { stopPoll(); pollT = setInterval(function () { if (!document.hidden && !document.querySelector(".modal-overlay") && ME) reload(true); }, 30000); }
 function stopPoll() { if (pollT) { clearInterval(pollT); pollT = null; } }
 
@@ -450,7 +450,7 @@ function renderView() {
   if (!visibleTabs().some(function (r) { return r.id === ROLE; })) ROLE = "requester";
   var f = { requester: requesterHTML, central: centralHTML, writer: writerHTML, technician: technicianHTML, warehouse: warehouseHTML, vehicle: vehicleHTML, assets: assetsHTML, dashboard: dashboardHTML, admin: adminHTML }[ROLE];
   body.innerHTML = surveyBanner() + f();
-  if (ROLE === "requester") { refreshReqList(); bindRequesterForm(); loadAssets(); reqCatChange(); }
+  if (ROLE === "requester") { refreshReqList(); bindRequesterForm(); loadAssets(); reqCatChange(); if (MEMBER_PICK) fillOnBehalf(); else loadMemberPick(); }
   if (ROLE === "assets") { ASSET_SHOWN = 300; loadAssets().then(refreshAssetList); }
   if (ROLE === "admin") loadAdminTab();
   if (ROLE === "dashboard" && isStaff() && !PRINT_REP) loadPrintRep().then(function () { if (ROLE === "dashboard" && PRINT_REP) renderView(); });
@@ -463,7 +463,22 @@ function stepsHTML(status, r) {
     return '<div class="step"><div class="step-circle ' + (done ? "done" : "") + " " + (active ? "active" : "") + '">' + (done ? "✓" : idx) + '</div><div class="step-label ' + (active ? "active" : "") + '">' + label + "</div></div>" + (idx !== LB.length ? '<div class="step-line ' + (done ? "done" : "") + '"></div>' : ""); }).join("") + "</div>";
 }
 function find(id) { return REQS.find(function (x) { return x.id === id; }); }
-function whoCell(r) { return r.requesterName ? esc(r.requesterName) : '<span class="mask">ปกปิด</span>'; }
+function whoCell(r) { return (r.requesterName ? esc(r.requesterName) : '<span class="mask">ปกปิด</span>') + (r.submittedBy ? ' <span class="hint" title="กรอกในระบบแทนผู้แจ้ง">(กรอกแทนโดย ' + esc(r.submittedBy) + ")</span>" : ""); }
+/* ---------- รายชื่อบุคลากร (ผู้ดูแลระบบ/ส่วนกลาง/ช่าง) สำหรับ "แจ้งแทน" และ "ผู้เขียนใบส่งซ่อม" ---------- */
+var MEMBER_PICK = null, MEMBER_PICK_LOADING = false;
+function canPickMembers() { return isAdmin() || hasGroup("dispatcher") || hasGroup("technician"); }
+async function loadMemberPick() {
+  if (!canPickMembers() || MEMBER_PICK || MEMBER_PICK_LOADING) return; MEMBER_PICK_LOADING = true;
+  try { MEMBER_PICK = await rpc("fix_member_pick"); } catch (e) { MEMBER_PICK = null; }
+  MEMBER_PICK_LOADING = false;
+  if (MEMBER_PICK) { fillOnBehalf(); if (ROLE === "central") renderView(); }
+}
+function fillOnBehalf() {
+  var sel = $("reqOnBehalf"); if (!sel || !MEMBER_PICK) return; var cur = sel.value;
+  sel.innerHTML = '<option value="">👤 ตัวฉันเอง (' + esc(ME.name) + ")</option>" + MEMBER_PICK.filter(function (m) { return m.email !== ME.email; }).map(function (m) { return '<option value="' + attr(m.email) + '">' + esc(m.name) + (m.position ? " (" + esc(m.position) + ")" : "") + "</option>"; }).join("");
+  sel.value = cur; onBehalfChange();
+}
+function onBehalfChange() { var sel = $("reqOnBehalf"), n = $("reqOnBehalfNote"); if (!sel || !n) return; n.style.display = sel.value ? "" : "none"; }
 
 /* ---------- รายละเอียด + ประวัติ ---------- */
 /* ---------- ส่งข้อความ LINE แบบแชร์ (ไม่ใช้ LINE OA / ไม่เก็บ LINE ID): เปิดแอป LINE พร้อมข้อความ แล้วผู้ส่งเลือกเพื่อนเอง ---------- */
@@ -1327,12 +1342,14 @@ function selfWriterHTML() { return '<div id="selfWriterBox">' + selfWriterInner(
 function selfWriterInner() {
   var q = REQS.filter(function (r) { return r.iAmWriter && r.status === "assigned" && !isVeh(r); });
   if (!q.length) return "";
-  return '<div class="card" style="margin-bottom:18px;border:2px solid #f59e0b;background:#fffbeb"><h2>📋 งานที่คุณต้องเขียนใบส่งซ่อม (' + q.length + ')</h2><p class="hint">ส่วนกลางมอบหมายให้คุณ (ผู้แจ้ง/ผู้ดูแลครุภัณฑ์) เขียนใบส่งซ่อมเอง: กด "🖨️ ใบส่งซ่อม" ตรวจข้อมูลแล้วพิมพ์ ลงชื่อ นำส่งช่าง แล้วกด "บันทึกส่งซ่อมแล้ว"</p>' +
+  return '<div class="card" style="margin-bottom:18px;border:2px solid #f59e0b;background:#fffbeb"><h2>📋 งานที่คุณต้องเขียนใบส่งซ่อม (' + q.length + ')</h2><p class="hint">ส่วนกลางมอบหมายให้คุณ (ผู้แจ้ง/เจ้าของ/ผู้ดูแลครุภัณฑ์) เป็นผู้เขียนใบส่งซ่อม: กด "🖨️ ใบส่งซ่อม" ตรวจข้อมูลแล้วพิมพ์ ลงชื่อ นำส่งช่าง แล้วกด "บันทึกส่งซ่อมแล้ว"</p>' +
     q.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">ช่าง ' + esc((r.assignedTechnicians || []).join(", ")) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + printFormBtn(r) + "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('writerSend','" + r.id + "','บันทึกวันที่ส่งซ่อม')\">บันทึกส่งซ่อมแล้ว</button></div>"); }).join("") + "</div>";
 }
 function requesterHTML() {
   return selfWriterHTML() + '<div class="grid grid-2"><div class="card"><h2>➕ แจ้งซ่อมใหม่</h2><p class="hint">ผู้แจ้งดึงจากบัญชีที่เข้าสู่ระบบ วันที่/เวลาและเลขแจ้งซ่อมออกให้อัตโนมัติ</p><form id="reqForm" autocomplete="off">' +
-    '<div class="lock-note" style="margin-bottom:12px">👤 ผู้แจ้ง: ' + esc(ME.name) + (ME.position ? " (" + esc(ME.position) + ")" : "") + "</div>" +
+    (canPickMembers() ? '<label class="field"><span class="lab">ผู้แจ้งซ่อม (เลือกชื่อคนอื่นได้ถ้ากรอกแทน)</span><select id="reqOnBehalf" class="inp" onchange="onBehalfChange()"><option value="">👤 ตัวฉันเอง (' + esc(ME.name) + ")</option></select>" +
+      '<span id="reqOnBehalfNote" class="hint" style="display:none;color:#b45309">งานนี้จะเป็นของคนที่เลือก (เห็นสถานะ/ได้อีเมล) · ระบบบันทึกว่าคุณกรอกแทน · ใส่เบอร์โทรของผู้แจ้งตัวจริง</span></label>'
+     : '<div class="lock-note" style="margin-bottom:12px">👤 ผู้แจ้ง: ' + esc(ME.name) + (ME.position ? " (" + esc(ME.position) + ")" : "") + "</div>") +
     '<label class="field"><span class="lab">เบอร์โทรศัพท์<span class="req"> *</span></span><input type="tel" id="reqPhone" class="inp" maxlength="15" placeholder="08xxxxxxxx" required></label>' +
     '<label class="field"><span class="lab">หมวดหมู่งานซ่อม<span class="req"> *</span></span><select id="reqCategory" class="inp" onchange="reqCatChange()" required>' + opts(SET.categories) + '<option value="' + VEH_CAT + '">🚗 ยานพาหนะ (รถยนต์ / รถจักรยานยนต์)</option><option value="__other">อื่นๆ (ระบุเอง)</option></select></label>' + vehFormHTML() +
     '<label class="field" id="reqCategoryCustomWrap" style="display:none"><span class="lab">ระบุหมวดหมู่<span class="req"> *</span></span><input type="text" id="reqCategoryCustom" class="inp" maxlength="100"></label>' +
@@ -1378,7 +1395,7 @@ function bindRequesterForm() {
   applyQrLocation();
   f.addEventListener("submit", async function (e) {
     e.preventDefault(); var m = $("reqMsg"); m.textContent = "";
-    if ($("reqCategory").value === VEH_CAT) { await vehSubmit(m); return; }
+    if ($("reqCategory").value === VEH_CAT) { if ($("reqOnBehalf") && $("reqOnBehalf").value) { m.textContent = "แจ้งซ่อมยานพาหนะแทนคนอื่นยังไม่รองรับ — เลือก \"ตัวฉันเอง\" หรือให้ผู้แจ้งเข้าระบบเอง"; return; } await vehSubmit(m); return; }
     var catSel = $("reqCategory").value, category = catSel === "__other" ? $("reqCategoryCustom").value.trim() : catSel;
     var building = $("reqBuilding").value.trim(), floor = $("reqFloor").value.trim(), room = $("reqRoom").value.trim(), area = $("reqArea").value.trim();
     if (!building && !floor && !room && !area) { m.textContent = "กรุณากรอกสถานที่อย่างน้อย 1 ช่อง (อาคาร/ชั้น/ห้อง/บริเวณ)"; return; }
@@ -1386,8 +1403,8 @@ function bindRequesterForm() {
     if (!confirmLooseAsset("req")) return;
     $("reqSubmit").disabled = true;
     try {
-      var r = await rpc("fix_submit", { p: { requesterPhone: $("reqPhone").value.trim(), category: category, itemName: $("reqItem").value.trim(), quantity: $("reqQty").value, cause: $("reqCause").value.trim(), locationBuilding: building, locationFloor: floor, locationRoom: room, locationArea: area, assetNo: $("reqAsset").value.trim() } });
-      showToast("ส่งคำแจ้งซ่อม " + r.requestNo + " สำเร็จ"); var ph = $("reqPhone").value; f.reset(); $("reqPhone").value = ph; $("reqCategoryCustomWrap").style.display = "none"; applyQrLocation(); reqCatChange(); await reload();
+      var r = await rpc("fix_submit", { p: { requesterPhone: $("reqPhone").value.trim(), category: category, itemName: $("reqItem").value.trim(), quantity: $("reqQty").value, cause: $("reqCause").value.trim(), locationBuilding: building, locationFloor: floor, locationRoom: room, locationArea: area, assetNo: $("reqAsset").value.trim(), onBehalfEmail: $("reqOnBehalf") ? $("reqOnBehalf").value : "" } });
+      showToast("ส่งคำแจ้งซ่อม " + r.requestNo + " สำเร็จ" + (r.submittedBy ? " (แจ้งแทน " + (r.requesterName || "") + ")" : "")); var ph = $("reqPhone").value; f.reset(); $("reqPhone").value = ph; $("reqCategoryCustomWrap").style.display = "none"; applyQrLocation(); reqCatChange(); await reload();
     } catch (er) { m.textContent = errMsg(er); }
     $("reqSubmit").disabled = false;
   });
@@ -1395,7 +1412,7 @@ function bindRequesterForm() {
 function refreshReqList() {
   var box = $("reqListItems"); if (!box) return;
   var term = ($("reqSearch") ? $("reqSearch").value : "").trim().toLowerCase();
-  var rows = REQS.filter(function (r) { return (isAdmin() || r.isMine) && (!term || r.requestNo.toLowerCase().indexOf(term) >= 0 || String(r.itemName).toLowerCase().indexOf(term) >= 0); });
+  var rows = REQS.filter(function (r) { return (isAdmin() || r.isMine || r.iSubmitted) && (!term || r.requestNo.toLowerCase().indexOf(term) >= 0 || String(r.itemName).toLowerCase().indexOf(term) >= 0); });
   if (!rows.length) { box.innerHTML = '<div class="empty">📋<br>ยังไม่มีรายการแจ้งซ่อม</div>'; return; }
   box.innerHTML = rows.map(function (r) {
     return '<div class="req-row"><div class="req-row-top" onclick="toggleExpand(\'' + r.id + '\')"><div><div class="req-title">' + esc(r.requestNo) + ' <span style="color:var(--slate-400);font-weight:400">· ' + esc(r.itemName) + '</span></div><div class="req-sub">' + whoCell(r) + " · " + fmtDateTime(r.createdAt) + '</div></div><div>' + badgeHTML(r.status, r) + "</div></div>" +
@@ -1442,10 +1459,16 @@ function centralHTML() {
     (queue.length === 0 ? '<div class="empty">✅<br>ไม่มีงานรอมอบหมายในขณะนี้</div>' : queue.map(function (r) {
       var sug = (SET.category_tech || {})[r.category] || "", owns = areaOwners(r), own = owns.join(" / "), ow = owns.map(writerByName).filter(Boolean)[0]; if (!ASSIGN_PICKS[r.id]) ASSIGN_PICKS[r.id] = { writer: ow ? ow.email : "", techs: sug ? [sug] : [] }; var pick = ASSIGN_PICKS[r.id];
       return '<div class="assign-row"><div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">' + whoCell(r) + " (" + esc(dash(r.requesterPosition)) + ") · " + esc(dash(r.location)) + '</div><div class="req-sub">หมวด: ' + esc(r.category) + " · แจ้งเมื่อ " + fmtDateTime(r.createdAt) + '</div><div style="margin-top:6px">' + detailBtn(r.id) + "</div></div>" +
-        '<div><label class="lab">ผู้เขียนใบส่งซ่อม' + (own ? ' <span style="color:#c2410c;font-weight:600">(ผู้รับผิดชอบพื้นที่: ' + esc(own) + (ow ? "" : " — ไม่อยู่ในรายชื่อผู้เขียนในระบบ") + ")</span>" : "") + '</label><select class="inp" ' + (editable ? "" : "disabled") + " onchange=\"setWriterPick('" + r.id + '\',this.value)"><option value="">เลือก...</option><option value="__requester"' + (pick.writer === "__requester" ? " selected" : "") + '>👤 ผู้แจ้งซ่อมเขียนเอง' + (r.requesterName ? " (" + esc(r.requesterName) + ")" : "") + "</option>" + (RESP.writers || []).map(function (w) { return '<option value="' + attr(w.email) + '"' + (pick.writer === w.email ? " selected" : "") + ">" + esc(w.name) + "</option>"; }).join("") + "</select></div>" +
+        '<div><label class="lab">ผู้เขียนใบส่งซ่อม' + (own ? ' <span style="color:#c2410c;font-weight:600">(ผู้รับผิดชอบพื้นที่: ' + esc(own) + (ow ? "" : " — ไม่อยู่ในรายชื่อผู้เขียนในระบบ") + ")</span>" : "") + '</label><select class="inp" ' + (editable ? "" : "disabled") + " onchange=\"setWriterPick('" + r.id + '\',this.value)"><option value="">เลือก...</option><option value="__requester"' + (pick.writer === "__requester" ? " selected" : "") + '>👤 ผู้แจ้งซ่อมเขียนเอง' + (r.requesterName ? " (" + esc(r.requesterName) + ")" : "") + "</option>" + '<optgroup label="ผู้เขียนใบส่งซ่อม">' + (RESP.writers || []).map(function (w) { return '<option value="' + attr(w.email) + '"' + (pick.writer === w.email ? " selected" : "") + ">" + esc(w.name) + "</option>"; }).join("") + "</optgroup>" + otherWritersOpts(r, pick) + "</select>" + (MEMBER_PICK ? "" : '<div class="hint">⏳ กำลังโหลดรายชื่อบุคลากรอื่น...</div>') + "</div>" +
         '<div style="width:100%"><label class="lab">ช่างผู้รับผิดชอบ (1-2 คน) ' + (sug ? "(แนะนำตามหมวด)" : "") + '</label><div class="tech-check-list">' + (RESP.technicians || []).map(function (t) { return '<label><input type="checkbox" ' + (editable ? "" : "disabled") + (pick.techs.indexOf(t.email) >= 0 ? " checked" : "") + " onchange=\"toggleTechPick('" + r.id + "'," + jsAttr(t.email) + ',this.checked)"> ' + esc(t.name) + "</label>"; }).join("") + "</div>" +
         (editable ? '<button id="assignBtn-' + r.id + '" class="btn btn-primary btn-sm" style="margin-top:6px" ' + ((!pick.writer || !pick.techs.length) ? "disabled" : "") + " onclick=\"assignRequest('" + r.id + "')\">มอบหมาย</button>" : "") + "</div></div>";
     }).join("")) + "</div>";
+}
+function otherWritersOpts(r, pick) {
+  if (!MEMBER_PICK) { loadMemberPick(); return ""; }
+  var ws = (RESP.writers || []).map(function (w) { return w.email; });
+  var list = MEMBER_PICK.filter(function (m) { return ws.indexOf(m.email) < 0; });
+  return list.length ? '<optgroup label="บุคลากรอื่น (เจ้าของ/ผู้ดูแลครุภัณฑ์)">' + list.map(function (m) { return '<option value="' + attr(m.email) + '"' + (pick.writer === m.email ? " selected" : "") + ">" + esc(m.name) + (m.position ? " — " + esc(m.position) : "") + "</option>"; }).join("") + "</optgroup>" : "";
 }
 function pickBtn(id) { var b = $("assignBtn-" + id), p = ASSIGN_PICKS[id]; if (b) b.disabled = !(p.writer && p.techs.length > 0 && p.techs.length <= 2); }
 function setWriterPick(id, v) { if (!canAct("dispatcher")) return; ASSIGN_PICKS[id].writer = v; pickBtn(id); }
@@ -1969,9 +1992,20 @@ async function saveSigners() {
 }
 function resetSigners() { if (!confirm("คืนค่าชื่อผู้ลงนามตามแบบฟอร์มเดิม?")) return; document.querySelectorAll("[data-sign]").forEach(function (el) { el.value = PF_SIGN_DEF[el.getAttribute("data-sign")] || ""; }); }
 function membersHTML() {
-  return '<p class="hint">เพิ่มผู้ใช้ใหม่: สร้างบัญชีที่ Supabase > Authentication ก่อน (รหัสตั้งต้น 123456789) แล้วเพิ่มอีเมลและสิทธิ์ที่นี่ ผู้ใช้ที่ไม่มีสิทธิ์พิเศษยังแจ้งซ่อมได้ ผู้ดูแลระบบไม่ตั้งหรือรีเซ็ตรหัสผ่านแทนผู้อื่น (ให้ใช้ "ลืมรหัสผ่าน" ที่หน้าเข้าสู่ระบบ)</p><button class="btn btn-primary btn-sm" onclick="openMemberModal(\'\')">➕ เพิ่มผู้ใช้</button>' +
-    '<div style="overflow-x:auto;margin-top:10px"><table class="simple"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>อีเมล</th><th>สิทธิ์</th><th>สถานะ</th><th></th></tr></thead><tbody>' + MEMBERS.map(function (m) { return "<tr><td>" + esc(m.name) + "</td><td>" + esc(dash(m.position)) + "</td><td>" + esc(m.email) + "</td><td>" + esc((m.groups || []).map(function (g) { return GROUP_LABEL[g] || g; }).join(", ") || "ผู้แจ้งซ่อมทั่วไป") + "</td><td>" + (m.active ? "ใช้งาน" : "ปิดใช้งาน") + "</td><td><button class=\"btn btn-sm btn-ghost\" onclick=\"openMemberModal(" + jsAttr(m.email) + ')">✏️ แก้ไข</button></td></tr>'; }).join("") + "</tbody></table></div>";
+  return '<p class="hint">เพิ่มผู้ใช้ใหม่: สร้างบัญชีที่ Supabase > Authentication ก่อน (รหัสตั้งต้น 123456789) แล้วเพิ่มอีเมลและสิทธิ์ที่นี่ ผู้ใช้ที่ไม่มีสิทธิ์พิเศษยังแจ้งซ่อมได้ ผู้ดูแลระบบไม่ตั้งหรือรีเซ็ตรหัสผ่านแทนผู้อื่น (ให้ใช้ "ลืมรหัสผ่าน" ที่หน้าเข้าสู่ระบบ)</p><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary btn-sm" onclick="openMemberModal(\'\')">➕ เพิ่มผู้ใช้</button>' +
+    '<input id="memberSearch" class="inp" style="max-width:340px" placeholder="🔍 ค้นหา ชื่อ ตำแหน่ง อีเมล หรือสิทธิ์" value="' + attr(MEMBER_Q) + '" oninput="MEMBER_Q=this.value;memberFilter()"><span id="memberCount" class="hint"></span></div>' +
+    '<div style="overflow-x:auto;margin-top:10px"><table class="simple"><thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>อีเมล</th><th>สิทธิ์</th><th>สถานะ</th><th></th></tr></thead><tbody id="memberRows">' + memberRowsHTML() + "</tbody></table></div>";
 }
+var MEMBER_Q = "";
+function memberNorm(t) { return String(t || "").toLowerCase().replace(/\s+/g, ""); }
+function memberRowsHTML() {
+  var q = memberNorm(MEMBER_Q);
+  var list = MEMBERS.filter(function (m) { return !q || memberNorm([m.name, m.position, m.email, (m.groups || []).map(function (g) { return GROUP_LABEL[g] || g; }).join(" ") || "ผู้แจ้งซ่อมทั่วไป", m.active ? "ใช้งาน" : "ปิดใช้งาน"].join(" ")).indexOf(q) >= 0; });
+  setTimeout(function () { var c = $("memberCount"); if (c) c.textContent = q ? "พบ " + list.length + " จาก " + MEMBERS.length + " คน" : "ทั้งหมด " + MEMBERS.length + " คน"; }, 0);
+  if (!list.length) return '<tr><td colspan="6" class="hint">ไม่พบผู้ใช้ที่ตรงกับคำค้น</td></tr>';
+  return list.map(function (m) { return "<tr><td>" + esc(m.name) + "</td><td>" + esc(dash(m.position)) + "</td><td>" + esc(m.email) + "</td><td>" + esc((m.groups || []).map(function (g) { return GROUP_LABEL[g] || g; }).join(", ") || "ผู้แจ้งซ่อมทั่วไป") + "</td><td>" + (m.active ? "ใช้งาน" : "ปิดใช้งาน") + "</td><td><button class=\"btn btn-sm btn-ghost\" onclick=\"openMemberModal(" + jsAttr(m.email) + ')">✏️ แก้ไข</button></td></tr>'; }).join("");
+}
+function memberFilter() { var t = $("memberRows"); if (t) t.innerHTML = memberRowsHTML(); }
 function openMemberModal(email) {
   var m = MEMBERS.find(function (x) { return x.email === email; }) || { email: "", name: "", position: "", groups: [], active: true };
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box"><div class="modal-head"><h3>' + (email ? "แก้ไขผู้ใช้" : "เพิ่มผู้ใช้") + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
