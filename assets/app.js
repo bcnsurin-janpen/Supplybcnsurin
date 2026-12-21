@@ -356,6 +356,7 @@ function openAsset(id){
   <div class="sec">เลขและรายละเอียด</div>
   <div class="grid">
     <label class="f w2">หมายเลขครุภัณฑ์ ${canCode?'':'<span class="small">(กำหนดได้เฉพาะผู้มีสิทธิ์กำหนดเลข)</span>'}<span class="row"><input id="fCode" value="${E(a.code)}" style="flex:1" ${canCode?'':'readonly'}>${canCode?'<button class="b sm" id="fNext">เสนอเลขถัดไป</button>':''}</span><span class="small muted" id="fCodeHint"></span></label>
+    ${canCode?'<div class="cfind" id="fFind"><span>ค้นหารหัสจากชื่อ <span class="small muted">(พิมพ์ชื่อ ยี่ห้อ รุ่น หรือประเภท อย่างน้อย 2 ตัวอักษร · กดเลือกเพื่อใส่เลขถัดไปของปีงบนี้)</span></span><input id="fFindQ" autocomplete="off" placeholder="เช่น เครื่องปรับอากาศ, โน้ตบุ๊ก"><div class="cfind-r" id="fFindR"></div></div>':''}
     <label class="f w2">ชื่อหรือชนิดครุภัณฑ์ *<input id="fName" value="${E(a.name)}"></label>
     <label class="f">ประเภท *<select id="fCat">${opt(st.cats.map(c=>c.name),a.cat,'เลือก')}</select></label>
     <label class="f">ยี่ห้อ<input id="fBrand" value="${E(a.brand)}"></label>
@@ -424,6 +425,7 @@ function openAsset(id){
   if($('#fNext',el)) $('#fNext',el).onclick=()=>suggestCode(el,a);
   $('#fCode',el).oninput=()=>codeHint(el,id);
   codeHint(el,id);
+  codeFindBox(el,id);
   $('#repAdd',el).onclick=()=>{ const d=prompt('วันที่ซ่อม (เช่น 13/7/2566)'); if(d==null) return; const iso=C.parseDateInput(d); if(iso===undefined) return alert('รูปแบบวันที่ไม่ถูกต้อง');
     const item=prompt('รายการซ่อม'); if(!item) return; const amt=prompt('จำนวนเงิน (บาท)','0'); (a.repairsManual=a.repairsManual||[]).push({date:iso||'',item,amount:num(amt),note:prompt('หมายเหตุ','')||''}); toast('เพิ่มแล้ว — กด "บันทึก" เพื่อเก็บ'); };
   $$('[data-delrep]',el).forEach(b=>b.onclick=()=>{ const i=+b.dataset.delrep; if(i>=0&&confirm('ลบประวัติซ่อมรายการนี้?')){ a.repairsManual.splice(i,1); b.closest('tr').remove(); } });
@@ -478,6 +480,45 @@ function printMenu(ids){ const el=ov('พิมพ์ทะเบียน',`<p>
   $$('[data-p]',el).forEach(b=>b.onclick=()=>{ PRINT.forms(ids,b.dataset.p); }); }
 function codeHint(el,id){ const c=$('#fCode',el).value.trim(); const h=$('#fCodeHint',el); if(!c){ h.textContent='ยังไม่มีเลข → บันทึกเป็น "รอกำหนดเลข" ได้'; return; }
   const dup=list().find(r=>r.id!==id&&C.norm(r.data.code)===C.norm(c)); h.innerHTML=dup?`<span class="err">ซ้ำกับ: ${E(dup.data.name)}</span>`:'ไม่ซ้ำ'; }
+/* ===== ค้นหารหัสจากชื่อ (หน้าแก้ไขครุภัณฑ์ · เฉพาะผู้มีสิทธิ์กำหนดเลข) =====
+   รูปแบบ วพบ.สร.0000-000-0000-NN/YY  (NN = ลำดับของรหัสนั้นในปีงบ, YY = ปีงบ 2 หลัก)
+   ระยะที่ 1: รหัสจากครุภัณฑ์ในทะเบียน จัดกลุ่มตาม C.splitCode(code).prefix
+   ระยะที่ 2: เพิ่มไฟล์ assets/fsn-catalog.js (โหลดหลัง app.js ใน index.html) ที่กำหนด
+     FSN_CATALOG=[{code:'7440-001-0001', name:'ชื่อตามคู่มือ', cat:'ประเภท (ถ้ามี)'}, ...]
+     หรือระบุ prefix เต็ม {prefix:'วพบ.สร.7440-001-0001-', name:'...'} — ระบบรวมกับรหัสในทะเบียนให้เอง */
+const CF_MIN=2, CF_MAX=10, CF_PRE='วพบ.สร.';
+const cfNs=s=>C.norm(s).replace(/\s+/g,'');           // ตัดช่องว่างทั้งหมด (ภาษาไทยมักเว้นวรรคไม่ตรงกัน)
+function cfCatalog(){ const c=typeof FSN_CATALOG!=='undefined'?FSN_CATALOG:globalThis.FSN_CATALOG; return Array.isArray(c)?c:[]; }
+function cfPrefix(c){ if(c.prefix) return String(c.prefix).trim(); const k=String(c.code||'').trim().replace(/-+$/,''); return k?(k.startsWith(CF_PRE)?k:CF_PRE+k)+'-':''; }
+function codeGroups(){ const m=new Map();
+  const grp=p=>{ let g=m.get(p); if(!g) m.set(p,g={prefix:p,count:0,names:new Map(),words:new Set([p]),catName:''}); return g; };
+  list().forEach(r=>{ const a=r.data, s=C.splitCode(a.code); if(!s||!s.prefix.trim()) return; const g=grp(s.prefix); g.count++;
+    const nm=String(a.name||'').trim(); if(nm) g.names.set(nm,(g.names.get(nm)||0)+1);
+    [a.name,a.brand,a.model,a.cat].forEach(w=>{ w=String(w||'').trim(); if(w) g.words.add(w); }); });
+  cfCatalog().forEach(c=>{ if(!c) return; const p=cfPrefix(c); if(!p) return; const g=grp(p); const nm=String(c.name||'').trim();
+    if(nm){ g.catName=g.catName||nm; g.words.add(nm); } if(c.cat) g.words.add(String(c.cat)); });
+  return [...m.values()].map(g=>({prefix:g.prefix,count:g.count,catName:g.catName,
+    samples:[...g.names.entries()].sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0],'th')).slice(0,2).map(x=>x[0]),
+    text:[...g.words].join(' ')})); }
+function codeMatch(text,q){ const ts=C.terms(q); if(!ts.length) return false; if(C.matchAll(text,ts)) return true;
+  const t=cfNs(text); return ts.every(x=>t.includes(cfNs(x)))||t.includes(cfNs(q)); }
+function codeSearch(groups,q){ if(cfNs(q).length<CF_MIN) return [];
+  return groups.filter(g=>codeMatch(g.text,q)).sort((a,b)=>b.count-a.count||a.prefix.localeCompare(b.prefix,'th',{numeric:true})).slice(0,CF_MAX); }
+function codeNextFor(prefix){ const yy=String(curFY()).slice(-2); const ctr=counterInfo(prefix,yy); return C.nextCode(prefix,yy,ctr.last,ctr.width); }
+function codeFindBox(el,id){ const inp=$('#fFindQ',el), out=$('#fFindR',el); if(!inp||!out||!APP.canNum) return; let groups=null, t;
+  const mk=(tag,cls,txt)=>{ const n=document.createElement(tag); if(cls) n.className=cls; if(txt!=null) n.textContent=txt; return n; };
+  const draw=()=>{ out.textContent=''; const q=inp.value; if(cfNs(q).length<CF_MIN) return; groups=groups||codeGroups(); const rs=codeSearch(groups,q);
+    if(!rs.length){ out.appendChild(mk('div','small muted','ไม่พบรหัสที่ตรงกับคำค้น — พิมพ์เลขเองหรือกด "เสนอเลขถัดไป"')); return; }
+    rs.forEach(g=>{ const next=codeNextFor(g.prefix); const b=mk('button','b sm cfind-i'); b.type='button';
+      const l1=mk('div'); l1.appendChild(mk('b',null,g.prefix)); l1.appendChild(document.createTextNode(' · '+(g.count?'ใช้แล้ว '+intc(g.count)+' รายการ':'ยังไม่มีในทะเบียน')));
+      const l2=mk('div','muted',(g.samples.length?g.samples.join(' / '):(g.catName||'')));
+      const l3=mk('div'); l3.appendChild(document.createTextNode('เลขถัดไปปีงบนี้: ')); l3.appendChild(mk('b',null,next));
+      b.appendChild(l1); if(l2.textContent) b.appendChild(l2); b.appendChild(l3);
+      b.onclick=()=>{ const v=codeNextFor(g.prefix); $('#fCode',el).value=v; codeHint(el,id); inp.value=''; out.textContent=''; toast('ใส่เลข '+v+' แล้ว — ตรวจแล้วกด "บันทึก"'); };
+      out.appendChild(b); }); };
+  inp.oninput=()=>{ clearTimeout(t); t=setTimeout(draw,150); };
+  inp.onkeydown=e=>{ if(e.key==='Escape'){ inp.value=''; out.textContent=''; } };
+}
 function suggestCode(el,a){
   const cur=$('#fCode',el).value.trim(); let sp=C.splitCode(cur); const yy=String(curFY()).slice(-2);
   let prefix=sp?sp.prefix:'', year=sp&&sp.year?sp.year:yy;
