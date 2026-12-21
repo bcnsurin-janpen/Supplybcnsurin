@@ -879,6 +879,7 @@ function reqCatChange() {
   ["reqItem", "reqQty", "reqCause"].forEach(function (id) { var e = $(id); if (!e) return; e.required = !v; var w = e.closest("label"); if (w) w.style.display = v ? "none" : ""; });
   ["reqLocGrid", "reqQrLoc"].forEach(function (id) { var e = $(id); if (e) e.style.display = v ? "none" : (id === "reqQrLoc" ? e.style.display : ""); });
   var a = $("reqAsset"); if (a) { var w2 = a.closest("label"); if (w2) w2.style.display = v ? "none" : ""; }
+  var rdw = $("reqDateWrap"); if (rdw) rdw.style.display = v ? "none" : "";
   document.querySelectorAll(".loc-only").forEach(function (e) { e.style.display = v ? "none" : ""; });
   if (v) loadVehicles(true).then(vehFillSelect);
 }
@@ -958,7 +959,7 @@ function openVehClose(id) {
   var r = find(id); if (!r) return; var x = r.vehicle || {};
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box"><div class="modal-head"><h3>ปิดงานซ่อมรถ ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
     '<p class="hint">' + esc(r.itemName) + " — ข้อมูลนี้จะบันทึกลง \"ประวัติการซ่อมบำรุง\" ของรถในระบบทะเบียนครุภัณฑ์ และใช้เป็น \"ครั้งก่อน\" ในการแจ้งครั้งต่อไป</p>" +
-    '<label class="field"><span class="lab">วันที่ซ่อม/ตรวจรับงาน<span class="req"> *</span></span><input type="date" id="vcDate" class="inp" value="' + todayInput() + '" max="' + todayInput() + '"></label>' +
+    '<label class="field"><span class="lab">วันที่ซ่อม/ตรวจรับงาน<span class="req"> *</span></span><input type="date" id="vcDate" class="inp" value="' + todayInput() + '"' + dateMinAttr(reqDayOf(r)) + ' max="' + todayInput() + '"></label>' +
     '<label class="field"><span class="lab">รายการที่ซ่อม/จ้าง<span class="req"> *</span></span><textarea id="vcItem" class="inp" rows="3" maxlength="2000">' + esc("จัดจ้างซ่อมบำรุงยานพาหนะ" + (vehRequestText(x) ? ", " + vehRequestText(x) : "")) + "</textarea></label>" +
     '<label class="field"><span class="lab">รวมเป็นเงินทั้งสิ้น (บาท)<span class="req"> *</span></span><input id="vcAmt" class="inp" inputmode="decimal" placeholder="เช่น 16810.00"></label>' +
     '<label class="field"><span class="lab">นับเป็น</span><select id="vcKind" class="inp"><option value="">ให้ระบบเลือก (มีคำว่า "เช็คระยะ" = ตรวจเช็คสภาพ)</option><option value="check">ตรวจเช็คสภาพ / เช็คระยะ</option><option value="repair">ซ่อมบำรุง</option></select></label>' +
@@ -966,6 +967,7 @@ function openVehClose(id) {
 }
 async function vehClose(id) {
   var amt = $("vcAmt").value.replace(/,/g, "").trim(), item = $("vcItem").value.trim();
+  var vErr = dateRangeErr($("vcDate").value, reqDayOf(find(id)), "วันที่ซ่อม/ตรวจรับงาน"); if (vErr) { $("modalMsg").textContent = vErr; return; }
   if (!item) { $("modalMsg").textContent = "กรุณากรอกรายการ"; return; }
   if (!/^\d+(\.\d{1,2})?$/.test(amt)) { $("modalMsg").textContent = "กรุณากรอกจำนวนเงินเป็นตัวเลข เช่น 16810.00"; return; }
   $("vcOk").disabled = true;
@@ -1102,6 +1104,22 @@ async function vmWord() {
   } catch (e) { $("vmMsg").className = "msg err"; $("vmMsg").textContent = "ทำไฟล์ Word ไม่ได้: " + (e.message || e); }
 }
 
+/* ---------- วันที่ย้อนหลัง (ช่วงเปลี่ยนผ่าน): ทุกขั้นเลือกวันที่ได้ ตั้งแต่วันที่แจ้งของใบ ถึงวันนี้ (ฐานข้อมูลตรวจซ้ำ) ---------- */
+function ymdLocal(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function reqDayOf(r) {
+  var s = r && r.requestDate ? String(r.requestDate).slice(0, 10) : ""; if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (!r || !r.createdAt) return ""; var d = new Date(r.createdAt); return isNaN(d) ? "" : ymdLocal(d);
+}
+/* "" = ผ่าน · ข้อความ = ผิด */
+function dateRangeErr(v, min, label) {
+  var today = todayInput(); label = label || "วันที่";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ""))) return "กรุณาเลือก" + label;
+  if (v > today) return label + "ต้องไม่เกินวันนี้";
+  if (min && v < min) return label + "ต้องไม่ก่อนวันที่แจ้งซ่อม (" + fmtDate(min) + ")";
+  return "";
+}
+function dateMinAttr(min) { return min ? ' min="' + attr(min) + '"' : ""; }
+
 /* ---------- Modal ทั่วไป (วันที่ / เลขที่ / เงื่อนไข) ---------- */
 function openModal(type, id, title, opts) {
   opts = opts || {}; MODAL = { type: type, id: id };
@@ -1110,7 +1128,8 @@ function openModal(type, id, title, opts) {
     (type === "warehouseStart" ? '<div id="ahBox" class="card" style="padding:10px;margin-bottom:12px;background:#f8fafc"><div class="hint">⏳ กำลังโหลดประวัติการซ่อมของครุภัณฑ์...</div></div>' : "") +
     (opts.selectLabel ? '<label class="field"><span class="lab">' + esc(opts.selectLabel) + '<span class="req"> *</span></span><select id="modalSelect" class="inp"' + (type === "techSendWarehouse" ? ' onchange="matToggle()"' : "") + '><option value="">-- เลือก --</option>' + (opts.selectOptions || []).map(function (o) { return '<option value="' + attr(o) + '">' + esc(o) + "</option>"; }).join("") + "</select></label>" : "") +
     (type === "techSendWarehouse" ? '<div id="matWrap" style="display:none;margin-bottom:12px"></div>' : "") +
-    '<label class="field"><span class="lab">วันที่<span class="req"> *</span></span><input type="date" id="modalDate" class="inp" value="' + todayInput() + '" max="' + todayInput() + '"></label>' +
+    '<label class="field"><span class="lab">วันที่ (ตามเอกสาร)<span class="req"> *</span></span><input type="date" id="modalDate" class="inp" value="' + todayInput() + '"' + dateMinAttr(reqDayOf(find(id))) + ' max="' + todayInput() + '"></label>' +
+    (reqDayOf(find(id)) ? '<p class="hint" style="margin-top:-8px">ค่าเริ่มต้นคือวันนี้ · ย้อนหลังได้ถึงวันที่แจ้งซ่อม (' + esc(fmtDate(reqDayOf(find(id)))) + ")</p>" : "") +
     '<div id="modalMsg" class="msg" role="alert"></div><button class="btn btn-primary btn-block" id="modalOk" onclick="modalConfirm()">ยืนยัน</button></div></div></div>';
   if (type === "warehouseStart") { whLastNoFill(); ahLoad(id, "ahBox"); }
   if (type === "techSendWarehouse") { MAT = { id: id, rows: [], loaded: false }; matLoad(); }
@@ -1208,6 +1227,7 @@ function closeModal() { MODAL = null; var m = $("modalRoot"); if (m) m.innerHTML
 async function modalConfirm() {
   if (!MODAL) return; var t = MODAL.type, id = MODAL.id, date = $("modalDate").value || todayInput();
   var no = $("modalNo") ? $("modalNo").value.trim() : "", sel = $("modalSelect") ? $("modalSelect").value : "", bad = function (m) { $("modalMsg").textContent = m; };
+  var dErr = dateRangeErr($("modalDate").value, reqDayOf(find(id))); if (dErr) return bad(dErr);
   if ($("modalNo") && !no) return bad("กรุณากรอกเลขที่");
   if ($("modalSelect") && !sel) return bad("กรุณาเลือกเงื่อนไข");
   if (t === "techSendWarehouse" && REASONS_RETURN_TO_TECH.indexOf(sel) >= 0) {
@@ -1350,6 +1370,7 @@ function requesterHTML() {
     (canPickMembers() ? '<label class="field"><span class="lab">ผู้แจ้งซ่อม (เลือกชื่อคนอื่นได้ถ้ากรอกแทน)</span><select id="reqOnBehalf" class="inp" onchange="onBehalfChange()"><option value="">👤 ตัวฉันเอง (' + esc(ME.name) + ")</option></select>" +
       '<span id="reqOnBehalfNote" class="hint" style="display:none;color:#b45309">งานนี้จะเป็นของคนที่เลือก (เห็นสถานะ/ได้อีเมล) · ระบบบันทึกว่าคุณกรอกแทน · ใส่เบอร์โทรของผู้แจ้งตัวจริง</span></label>'
      : '<div class="lock-note" style="margin-bottom:12px">👤 ผู้แจ้ง: ' + esc(ME.name) + (ME.position ? " (" + esc(ME.position) + ")" : "") + "</div>") +
+    (canBackfill() ? '<label class="field" id="reqDateWrap"><span class="lab">วันที่แจ้ง (ตามเอกสาร)<span class="req"> *</span></span><input type="date" id="reqDate" class="inp" value="' + todayInput() + '" min="' + bfFyStart() + '" max="' + todayInput() + '"><span class="hint">ค่าเริ่มต้นคือวันนี้ · เปลี่ยนได้ถ้าเอกสารแจ้งก่อนหน้า (ตั้งแต่ ' + esc(fmtDate(bfFyStart())) + ")</span></label>" : "") +
     '<label class="field"><span class="lab">เบอร์โทรศัพท์<span class="req"> *</span></span><input type="tel" id="reqPhone" class="inp" maxlength="15" placeholder="08xxxxxxxx" required></label>' +
     '<label class="field"><span class="lab">หมวดหมู่งานซ่อม<span class="req"> *</span></span><select id="reqCategory" class="inp" onchange="reqCatChange()" required>' + opts(SET.categories) + '<option value="' + VEH_CAT + '">🚗 ยานพาหนะ (รถยนต์ / รถจักรยานยนต์)</option><option value="__other">อื่นๆ (ระบุเอง)</option></select></label>' + vehFormHTML() +
     '<label class="field" id="reqCategoryCustomWrap" style="display:none"><span class="lab">ระบุหมวดหมู่<span class="req"> *</span></span><input type="text" id="reqCategoryCustom" class="inp" maxlength="100"></label>' +
@@ -1400,10 +1421,12 @@ function bindRequesterForm() {
     var building = $("reqBuilding").value.trim(), floor = $("reqFloor").value.trim(), room = $("reqRoom").value.trim(), area = $("reqArea").value.trim();
     if (!building && !floor && !room && !area) { m.textContent = "กรุณากรอกสถานที่อย่างน้อย 1 ช่อง (อาคาร/ชั้น/ห้อง/บริเวณ)"; return; }
     if (!category) { m.textContent = "กรุณาระบุหมวดหมู่"; return; }
+    var sp = { requesterPhone: $("reqPhone").value.trim(), category: category, itemName: $("reqItem").value.trim(), quantity: $("reqQty").value, cause: $("reqCause").value.trim(), locationBuilding: building, locationFloor: floor, locationRoom: room, locationArea: area, assetNo: $("reqAsset").value.trim(), onBehalfEmail: $("reqOnBehalf") ? $("reqOnBehalf").value : "" };
+    if ($("reqDate")) { var rd = $("reqDate").value, rdErr = dateRangeErr(rd, bfFyStart(), "วันที่แจ้ง"); if (rdErr) { m.textContent = rdErr.replace("วันที่แจ้งซ่อม", "วันที่ 1 ต.ค. ของปีงบประมาณ"); return; } sp.requestDate = rd; }
     if (!confirmLooseAsset("req")) return;
     $("reqSubmit").disabled = true;
     try {
-      var r = await rpc("fix_submit", { p: { requesterPhone: $("reqPhone").value.trim(), category: category, itemName: $("reqItem").value.trim(), quantity: $("reqQty").value, cause: $("reqCause").value.trim(), locationBuilding: building, locationFloor: floor, locationRoom: room, locationArea: area, assetNo: $("reqAsset").value.trim(), onBehalfEmail: $("reqOnBehalf") ? $("reqOnBehalf").value : "" } });
+      var r = await rpc("fix_submit", { p: sp });
       showToast("ส่งคำแจ้งซ่อม " + r.requestNo + " สำเร็จ" + (r.submittedBy ? " (แจ้งแทน " + (r.requesterName || "") + ")" : "")); var ph = $("reqPhone").value; f.reset(); $("reqPhone").value = ph; $("reqCategoryCustomWrap").style.display = "none"; applyQrLocation(); reqCatChange(); await reload();
     } catch (er) { m.textContent = errMsg(er); }
     $("reqSubmit").disabled = false;
@@ -1457,10 +1480,11 @@ function centralHTML() {
   var editable = canAct("dispatcher"), queue = REQS.filter(function (r) { return r.status === "new" && !isVeh(r); });
   return bfBtnHTML() + areaCardHTML() + '<div class="card"><h2>📤 งานแจ้งซ่อมรอมอบหมาย (' + queue.length + ')</h2><p class="hint">เมื่อมอบหมายแล้ว ผู้เขียนใบส่งซ่อมและช่างจะเห็นงานทันที — เลือกช่างได้ 1-2 คนต่องาน</p>' + (!editable ? readonlyBanner("ส่วนกลาง (ผู้จ่ายงาน)") : "") +
     (queue.length === 0 ? '<div class="empty">✅<br>ไม่มีงานรอมอบหมายในขณะนี้</div>' : queue.map(function (r) {
-      var sug = (SET.category_tech || {})[r.category] || "", owns = areaOwners(r), own = owns.join(" / "), ow = owns.map(writerByName).filter(Boolean)[0]; if (!ASSIGN_PICKS[r.id]) ASSIGN_PICKS[r.id] = { writer: ow ? ow.email : "", techs: sug ? [sug] : [] }; var pick = ASSIGN_PICKS[r.id];
+      var sug = (SET.category_tech || {})[r.category] || "", owns = areaOwners(r), own = owns.join(" / "), ow = owns.map(writerByName).filter(Boolean)[0]; if (!ASSIGN_PICKS[r.id]) ASSIGN_PICKS[r.id] = { writer: ow ? ow.email : "", techs: sug ? [sug] : [], date: todayInput() }; var pick = ASSIGN_PICKS[r.id];
       return '<div class="assign-row"><div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">' + whoCell(r) + " (" + esc(dash(r.requesterPosition)) + ") · " + esc(dash(r.location)) + '</div><div class="req-sub">หมวด: ' + esc(r.category) + " · แจ้งเมื่อ " + fmtDateTime(r.createdAt) + '</div><div style="margin-top:6px">' + detailBtn(r.id) + "</div></div>" +
         '<div><label class="lab">ผู้เขียนใบส่งซ่อม' + (own ? ' <span style="color:#c2410c;font-weight:600">(ผู้รับผิดชอบพื้นที่: ' + esc(own) + (ow ? "" : " — ไม่อยู่ในรายชื่อผู้เขียนในระบบ") + ")</span>" : "") + '</label><select class="inp" ' + (editable ? "" : "disabled") + " onchange=\"setWriterPick('" + r.id + '\',this.value)"><option value="">เลือก...</option><option value="__requester"' + (pick.writer === "__requester" ? " selected" : "") + '>👤 ผู้แจ้งซ่อมเขียนเอง' + (r.requesterName ? " (" + esc(r.requesterName) + ")" : "") + "</option>" + '<optgroup label="ผู้เขียนใบส่งซ่อม">' + (RESP.writers || []).map(function (w) { return '<option value="' + attr(w.email) + '"' + (pick.writer === w.email ? " selected" : "") + ">" + esc(w.name) + "</option>"; }).join("") + "</optgroup>" + otherWritersOpts(r, pick) + "</select>" + (MEMBER_PICK ? "" : '<div class="hint">⏳ กำลังโหลดรายชื่อบุคลากรอื่น...</div>') + "</div>" +
         '<div style="width:100%"><label class="lab">ช่างผู้รับผิดชอบ (1-2 คน) ' + (sug ? "(แนะนำตามหมวด)" : "") + '</label><div class="tech-check-list">' + (RESP.technicians || []).map(function (t) { return '<label><input type="checkbox" ' + (editable ? "" : "disabled") + (pick.techs.indexOf(t.email) >= 0 ? " checked" : "") + " onchange=\"toggleTechPick('" + r.id + "'," + jsAttr(t.email) + ',this.checked)"> ' + esc(t.name) + "</label>"; }).join("") + "</div>" +
+        (editable ? '<label class="lab" style="display:block;margin-top:6px">วันที่มอบหมาย (ตามเอกสาร) <input type="date" class="inp" style="width:170px;display:inline-block" id="assignDate-' + r.id + '" value="' + attr(pick.date || todayInput()) + '"' + dateMinAttr(reqDayOf(r)) + ' max="' + todayInput() + "\" onchange=\"setAssignDate('" + r.id + "',this.value)\"></label>" : "") +
         (editable ? '<button id="assignBtn-' + r.id + '" class="btn btn-primary btn-sm" style="margin-top:6px" ' + ((!pick.writer || !pick.techs.length) ? "disabled" : "") + " onclick=\"assignRequest('" + r.id + "')\">มอบหมาย</button>" : "") + "</div></div>";
     }).join("")) + "</div>";
 }
@@ -1473,7 +1497,10 @@ function otherWritersOpts(r, pick) {
 function pickBtn(id) { var b = $("assignBtn-" + id), p = ASSIGN_PICKS[id]; if (b) b.disabled = !(p.writer && p.techs.length > 0 && p.techs.length <= 2); }
 function setWriterPick(id, v) { if (!canAct("dispatcher")) return; ASSIGN_PICKS[id].writer = v; pickBtn(id); }
 function toggleTechPick(id, t, on) { if (!canAct("dispatcher")) return; var l = ASSIGN_PICKS[id].techs; if (on) { if (l.indexOf(t) < 0) l.push(t); } else ASSIGN_PICKS[id].techs = l.filter(function (x) { return x !== t; }); pickBtn(id); }
-async function assignRequest(id) { var p = ASSIGN_PICKS[id]; if (!p || !p.writer || !p.techs.length) return; if (p.techs.length > 2) { showToast("เลือกช่างได้ไม่เกิน 2 คน", true); return; } if (await act("fix_assign", { p_id: id, p_writer: p.writer, p_techs: p.techs }, "มอบหมายงานแล้ว", false)) { delete ASSIGN_PICKS[id]; offerLine(id, "writer"); } }
+function setAssignDate(id, v) { if (ASSIGN_PICKS[id]) ASSIGN_PICKS[id].date = v; }
+async function assignRequest(id) { var p = ASSIGN_PICKS[id]; if (!p || !p.writer || !p.techs.length) return; if (p.techs.length > 2) { showToast("เลือกช่างได้ไม่เกิน 2 คน", true); return; }
+  var dEl = $("assignDate-" + id), d = dEl ? dEl.value : (p.date || todayInput()), dErr = dateRangeErr(d, reqDayOf(find(id)), "วันที่มอบหมาย"); if (dErr) { showToast(dErr, true); return; }
+  if (await act("fix_assign", { p_id: id, p_writer: p.writer, p_techs: p.techs, p_date: d }, "มอบหมายงานแล้ว", false)) { delete ASSIGN_PICKS[id]; offerLine(id, "writer"); } }
 
 /* ---------- ผู้เขียนใบส่งซ่อม / ช่าง / พัสดุ ---------- */
 function rowBox(inner) { return '<div class="req-row" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">' + inner + "</div>"; }
@@ -1570,19 +1597,37 @@ async function openBackfill() {
     '<label class="field"><span class="lab">เลขอ้างอิงของช่าง (เลขช่าง)<span class="req"> *</span></span><input type="text" id="bfOrderNo" class="inp" maxlength="60" placeholder="เช่น ชซ-2570-0001"></label>' +
     '<label class="field"><span class="lab">วิธีดำเนินการ<span class="req"> *</span></span><select id="bfReason" class="inp"><option value="">-- เลือก --</option>' + opts(WAREHOUSE_REASONS) + "</select></label>" +
     '<div id="bfMatWrap" style="display:none;margin-bottom:12px"></div>' +
+    '<div class="card" style="padding:10px;margin-bottom:12px;background:#f8fafc"><b>📒 พัสดุรับเรื่อง (ถ้าเอกสารมีแล้ว)</b><p class="hint" style="margin:2px 0 8px">กรอกวันที่พัสดุรับเรื่อง = ระบบรับเรื่องให้ต่อทันทีหลังบันทึก · <b>เว้นวันที่ว่าง = ยังไม่รับเรื่อง</b> (ไปกดรับเรื่องภายหลังได้)</p>' +
+    '<div class="grid grid-2b" style="gap:10px"><label class="field"><span class="lab">เลขรับพัสดุ</span><input type="text" id="bfWhNo" class="inp" maxlength="60" placeholder="เช่น 073/70"></label>' +
+    '<label class="field"><span class="lab">วันที่พัสดุรับเรื่อง</span><input type="date" id="bfWhDate" class="inp" min="' + fy + '" max="' + today + '"></label></div><div id="bfWhHint" class="hint">⏳ กำลังดูเลขพัสดุล่าสุด...</div></div>' +
     '<div id="bfMsg" class="msg" role="alert"></div><button type="button" class="btn btn-primary btn-block" id="bfNext">ตรวจสอบก่อนบันทึก</button></div>' +
     '<div id="bfSum" style="display:none"></div><div id="bfDone" style="display:none"></div></div></div></div>';
-  var dirty = function () { return ["bfReq", "bfPhone", "bfItem", "bfCause", "bfRoom", "bfArea", "bfAsset", "bfReqDate", "bfTechDate", "bfOrderNo", "bfReason"].some(function (id) { return $(id) && $(id).value; }) || BF.techs.length > 0; };
+  var dirty = function () { return ["bfReq", "bfPhone", "bfItem", "bfCause", "bfRoom", "bfArea", "bfAsset", "bfReqDate", "bfTechDate", "bfOrderNo", "bfReason", "bfWhDate"].some(function (id) { return $(id) && $(id).value; }) || BF.techs.length > 0; };
   $("bfClose").onclick = function () { if (BF && BF.busy) return; if ($("bfDone").style.display === "none" && dirty() && !confirm("ข้อมูลที่กรอกยังไม่ได้บันทึก ต้องการปิดหรือไม่?")) return; BF = null; closeModal(); };
   $("bfCategory").onchange = function () { $("bfCategoryCustomWrap").style.display = this.value === "__other" ? "block" : "none"; };
   $("bfReason").onchange = bfMatToggle;
   $("bfReqDate").onchange = function () { $("bfTechDate").min = this.value || fy; };
   $("bfReqQ").oninput = bfReqFill;
   $("bfNext").onclick = bfReview;
-  loadAssets();
+  $("bfWhNo").oninput = bfWhCheck;
+  loadAssets(); bfWhLoad();
   if (!BF_MEMBERS) { try { BF_MEMBERS = await rpc("fix_member_pick"); } catch (e) { BF_MEMBERS = null; if ($("bfReqInfo")) { $("bfReqInfo").textContent = "โหลดรายชื่อไม่สำเร็จ: " + bfErr(e) + " (ปิดแล้วเปิดใหม่)"; $("bfReqInfo").style.color = "#b91c1c"; } if ($("bfTechs")) $("bfTechs").textContent = ""; return; } }
   if (!$("bfReq")) return;
   bfReqFill(); bfTechRender();
+}
+/* เลขรับพัสดุถัดไปจาก fix_wh_last_no (แก้ได้) */
+async function bfWhLoad() {
+  var h = $("bfWhHint"); if (!h) return;
+  try { WH_NO = await rpc("fix_wh_last_no"); } catch (e) { WH_NO = null; if ($("bfWhHint")) $("bfWhHint").textContent = "ดูเลขพัสดุล่าสุดไม่ได้ (" + errMsg(e) + ") — กรอกเลขเองได้"; return; }
+  var no = $("bfWhNo"); if (!no) return; if (!no.value) no.value = WH_NO.next || "";
+  bfWhCheck();
+}
+function bfWhCheck() {
+  var h = $("bfWhHint"), no = $("bfWhNo"); if (!h || !no || !WH_NO) return;
+  var v = no.value.trim(), dup = v && (WH_NO.used || []).indexOf(v) >= 0; h.textContent = "";
+  h.appendChild(document.createTextNode("เลขพัสดุล่าสุด ปีงบ " + (WH_NO.fy || "-") + ": " + (WH_NO.last || "ยังไม่มี") + " · เลขถัดไป " + (WH_NO.next || "-") + " "));
+  if (WH_NO.next && v !== WH_NO.next) { var b = bfEl("button", "btn btn-ghost btn-sm", "ใช้เลขนี้"); b.type = "button"; b.onclick = function () { no.value = WH_NO.next; bfWhCheck(); }; h.appendChild(b); }
+  if (dup) { var w = bfEl("div", null, "⚠️ เลข " + v + " ถูกใช้แล้วในปีงบนี้ กรุณาตรวจสอบ"); w.style.cssText = "color:#b91c1c;font-weight:600;margin-top:4px"; h.appendChild(w); }
 }
 function bfReqFill() {
   var sel = $("bfReq"); if (!sel || !BF_MEMBERS) return; var cur = sel.value, q = ($("bfReqQ").value || "").trim().toLowerCase().replace(/\s+/g, "");
@@ -1639,17 +1684,25 @@ function bfCollect(now) {
     else if (!p.materials.length) errs.push("กรณี" + reason + " ต้องมีรายการวัสดุอย่างน้อย 1 รายการ");
     else if (p.materials.length > BF_MAT_MAX) errs.push("รายการวัสดุได้ไม่เกิน " + BF_MAT_MAX + " รายการ");
   }
-  return { p: p, errs: errs };
+  var wh = null, whDate = v("bfWhDate"), whNo = v("bfWhNo");
+  if (whDate) {
+    if (!whNo) errs.push("กรอกเลขรับพัสดุ (หรือเว้นวันที่พัสดุรับเรื่องว่าง ถ้ายังไม่รับเรื่อง)");
+    if (whDate > today) errs.push("วันที่พัสดุรับเรื่องอยู่ในอนาคต"); else if (p.techDate && whDate < p.techDate) errs.push("วันที่พัสดุรับเรื่องต้องไม่ก่อนวันที่ช่างลงความเห็น"); else if (p.requestDate && whDate < p.requestDate) errs.push("วันที่พัสดุรับเรื่องต้องไม่ก่อนวันที่แจ้ง");
+    wh = { no: whNo, date: whDate };
+  }
+  return { p: p, errs: errs, wh: wh };
 }
 function bfShowMsg(text) { var m = $("bfMsg"); if (!m) return; m.textContent = text; if (text) m.scrollIntoView({ block: "center" }); }
 function bfReview() {
   bfShowMsg(""); var c = bfCollect(); if (c.errs.length) { bfShowMsg("กรุณาแก้ไข: " + c.errs.join(" · ")); return; }
+  if (c.wh && WH_NO && (WH_NO.used || []).indexOf(c.wh.no) >= 0 && !confirm("เลขพัสดุ " + c.wh.no + " ถูกใช้แล้วในปีงบนี้ ต้องการใช้เลขนี้ต่อหรือไม่?")) return;
   if (!confirmLooseAsset("bf")) return; c = bfCollect();
-  var p = c.p, name = function (em) { var m = (BF_MEMBERS || []).find(function (x) { return x.email === em; }); return m ? (m.name || em) : em; };
+  var p = c.p, wh = c.wh, name = function (em) { var m = (BF_MEMBERS || []).find(function (x) { return x.email === em; }); return m ? (m.name || em) : em; };
   var rows = [["ผู้แจ้งซ่อม", name(p.requesterEmail)], ["เบอร์โทร", p.requesterPhone || "-"], ["หมวดหมู่", p.category], ["รายการ", p.itemName + " (จำนวน " + p.quantity + ")"], ["สาเหตุ / อาการ", p.cause],
     ["สถานที่", [[p.locationBuilding, "อาคาร"], [p.locationFloor, "ชั้น"], [p.locationRoom, "ห้อง"], [p.locationArea, ""]].filter(function (x) { return x[0]; }).map(function (x) { return x[1] && x[0].indexOf(x[1]) !== 0 ? x[1] + " " + x[0] : x[0]; }).join(" ")], ["เลขครุภัณฑ์", p.assetNo || "-"],
     ["วันที่แจ้งตามเอกสาร", fmtDate(p.requestDate)], ["วันที่ช่างลงความเห็น", fmtDate(p.techDate)], ["ช่าง", p.techEmails.map(name).join(", ")], ["เลขอ้างอิงของช่าง", p.repairOrderNo], ["วิธีดำเนินการ", p.reason]];
   if (p.materials.length) rows.push(["รายการวัสดุ", p.materials.map(function (m, i) { return (i + 1) + ". " + m.name + " " + m.qty; }).join(" / ")]);
+  rows.push(["พัสดุรับเรื่อง", wh ? "รับเรื่องต่อทันที · เลขรับพัสดุ " + wh.no + " · วันที่ " + fmtDate(wh.date) : "ยังไม่รับเรื่อง (ไม่ได้กรอกวันที่พัสดุรับเรื่อง)"]);
   var s = $("bfSum"); s.textContent = "";
   s.appendChild(bfEl("h3", null, "ตรวจสอบข้อมูลก่อนบันทึก"));
   var warn = bfEl("div", "msg", "📭 ระบบจะไม่ส่งอีเมลแจ้งใคร (ผู้แจ้ง ช่าง และผู้เกี่ยวข้องจะไม่ได้รับอีเมล) · ใบนี้จะแสดงป้าย \"ลงจากเอกสาร\" และบันทึกชื่อผู้ลงระบบ"); warn.style.margin = "8px 0 12px"; s.appendChild(warn);
@@ -1657,18 +1710,26 @@ function bfReview() {
   var msg = bfEl("div", "msg"); msg.id = "bfSumMsg"; msg.setAttribute("role", "alert"); s.appendChild(msg);
   var bar = bfEl("div"); bar.style.cssText = "display:flex;gap:8px;margin-top:12px;flex-wrap:wrap";
   var back = bfEl("button", "btn btn-ghost", "← กลับไปแก้ไข"); back.type = "button"; back.onclick = function () { if (BF.busy) return; s.style.display = "none"; $("bfForm").style.display = ""; };
-  var ok = bfEl("button", "btn btn-primary", "ยืนยันบันทึก (ไม่ส่งอีเมล)"); ok.type = "button"; ok.id = "bfOk"; ok.onclick = function () { bfSubmit(p); };
+  var ok = bfEl("button", "btn btn-primary", "ยืนยันบันทึก (ไม่ส่งอีเมล)"); ok.type = "button"; ok.id = "bfOk"; ok.onclick = function () { bfSubmit(p, wh); };
   bar.appendChild(back); bar.appendChild(ok); s.appendChild(bar);
   $("bfForm").style.display = "none"; s.style.display = ""; s.scrollIntoView({ block: "start" });
 }
-async function bfSubmit(p) {
+async function bfSubmit(p, wh) {
   if (!BF || BF.busy) return; BF.busy = true; $("bfOk").disabled = true; $("bfOk").textContent = "กำลังบันทึก...";
   var row;
   try { row = await rpc("fix_backfill", { p: p }); }
   catch (e) { BF.busy = false; if (!$("bfForm")) return; $("bfSum").style.display = "none"; $("bfForm").style.display = ""; bfShowMsg("บันทึกไม่สำเร็จ: " + bfErr(e) + " — ข้อมูลที่กรอกยังอยู่ แก้ไขแล้วกด \"ตรวจสอบก่อนบันทึก\" อีกครั้ง"); return; }
-  BF.busy = false; if (!$("bfDone")) return;
+  var whRes = null;
+  if (wh) {
+    if ($("bfOk")) $("bfOk").textContent = "กำลังรับเรื่องพัสดุ...";
+    try { if (!row || !row.id) throw new Error("ไม่ทราบรหัสใบที่เพิ่งลง"); await rpc("fix_wh_start", { p_id: row.id, p_date: wh.date, p_no: wh.no }); whRes = { ok: true }; }
+    catch (e2) { whRes = { ok: false, err: errMsg(e2) }; }
+  }
+  BF.busy = false; if (!$("bfDone")) { if (whRes && !whRes.ok) showToast("ใบลงแล้ว แต่ยังไม่รับเรื่องพัสดุ: " + whRes.err, true); return; }
   var d = $("bfDone"); d.textContent = ""; $("bfSum").style.display = "none"; $("bfForm").style.display = "none"; d.style.display = "";
   d.appendChild(bfEl("div", "msg ok", "✅ บันทึกแล้ว เลขแจ้งซ่อม " + ((row && row.requestNo) || "-") + " (ไม่ได้ส่งอีเมลแจ้งใคร)"));
+  if (whRes && whRes.ok) { var wo = bfEl("div", "msg ok", "✅ พัสดุรับเรื่องแล้ว เลขรับพัสดุ " + wh.no + " วันที่ " + fmtDate(wh.date)); wo.style.marginTop = "6px"; d.appendChild(wo); }
+  if (whRes && !whRes.ok) { var we = bfEl("div", "msg err", "⚠️ ใบซ่อมลงแล้ว แต่ยังไม่ได้รับเรื่องพัสดุ: " + whRes.err + " — ไปกด \"รับเรื่อง\" ที่แท็บเจ้าหน้าที่พัสดุได้ (ห้ามลงใบนี้ซ้ำ)"); we.style.marginTop = "6px"; d.appendChild(we); }
   if (row && row.backfilled) { var n = bfEl("div", "hint", bfByText(row)); n.style.marginTop = "6px"; d.appendChild(n); }
   var ah = bfEl("div", "card"); ah.id = "bfAh"; ah.style.cssText = "padding:10px;margin:12px 0;background:#f8fafc"; ah.appendChild(bfEl("div", "hint", p.assetNo ? "⏳ กำลังโหลดประวัติการซ่อมของครุภัณฑ์..." : "ไม่ได้ระบุเลขครุภัณฑ์ จึงไม่มีประวัติการซ่อมให้แสดง")); d.appendChild(ah);
   var bar = bfEl("div"); bar.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
@@ -1676,7 +1737,7 @@ async function bfSubmit(p) {
   var det = bfEl("button", "btn btn-ghost", "ดูรายละเอียดใบนี้"); det.type = "button"; det.onclick = function () { if (row && find(row.id)) viewJobDetail(row.id); };
   var cl = bfEl("button", "btn btn-ghost", "ปิด"); cl.type = "button"; cl.onclick = function () { BF = null; closeModal(); };
   bar.appendChild(more); bar.appendChild(det); bar.appendChild(cl); d.appendChild(bar);
-  showToast("ลงใบซ่อมจากเอกสารแล้ว " + ((row && row.requestNo) || ""));
+  showToast("ลงใบซ่อมจากเอกสารแล้ว " + ((row && row.requestNo) || "") + (whRes && !whRes.ok ? " (ยังไม่รับเรื่องพัสดุ)" : ""), !!(whRes && !whRes.ok));
   await reload(true);
   if (p.assetNo && row && row.id && $("bfAh")) ahLoad(row.id, "bfAh", true);
 }
