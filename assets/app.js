@@ -482,17 +482,23 @@ function codeHint(el,id){ const c=$('#fCode',el).value.trim(); const h=$('#fCode
   const dup=list().find(r=>r.id!==id&&C.norm(r.data.code)===C.norm(c)); h.innerHTML=dup?`<span class="err">ซ้ำกับ: ${E(dup.data.name)}</span>`:'ไม่ซ้ำ'; }
 /* ===== ค้นหารหัสจากชื่อ (หน้าแก้ไขครุภัณฑ์ · เฉพาะผู้มีสิทธิ์กำหนดเลข) =====
    รูปแบบ วพบ.สร.0000-000-0000-NN/YY  (NN = ลำดับของรหัสนั้นในปีงบ, YY = ปีงบ 2 หลัก)
-   ระยะที่ 1: รหัสจากครุภัณฑ์ในทะเบียน จัดกลุ่มตาม C.splitCode(code).prefix
+   ระยะที่ 1: รหัสจากครุภัณฑ์ในทะเบียน จัดกลุ่มด้วยรหัส 11 หลัก 0000-000-0000 ที่ดึงจากเลขทุกรูปแบบ
+     (เลขเก่า เช่น "50 วพบ.สร.7440-001-0001", "วพบ.สร.7440-001-0001/214", "4 วพ.สร.4110-001-0001")
+     เลขที่ไม่มีรหัสครบ 11 หลักไม่แสดง · เสนอเสมอเป็น วพบ.สร.รหัส11หลัก-NN/YY
+     NN นับเฉพาะเลขแบบใหม่ของรหัสนั้นในปีงบปัจจุบัน (counterInfo กับ prefix แบบใหม่)
    ระยะที่ 2: เพิ่มไฟล์ assets/fsn-catalog.js (โหลดหลัง app.js ใน index.html) ที่กำหนด
      FSN_CATALOG=[{code:'7440-001-0001', name:'ชื่อตามคู่มือ', cat:'ประเภท (ถ้ามี)'}, ...]
      หรือระบุ prefix เต็ม {prefix:'วพบ.สร.7440-001-0001-', name:'...'} — ระบบรวมกับรหัสในทะเบียนให้เอง */
 const CF_MIN=2, CF_MAX=10, CF_PRE='วพบ.สร.';
 const cfNs=s=>C.norm(s).replace(/\s+/g,'');           // ตัดช่องว่างทั้งหมด (ภาษาไทยมักเว้นวรรคไม่ตรงกัน)
 function cfCatalog(){ const c=typeof FSN_CATALOG!=='undefined'?FSN_CATALOG:globalThis.FSN_CATALOG; return Array.isArray(c)?c:[]; }
-function cfPrefix(c){ if(c.prefix) return String(c.prefix).trim(); const k=String(c.code||'').trim().replace(/-+$/,''); return k?(k.startsWith(CF_PRE)?k:CF_PRE+k)+'-':''; }
+const CF_RE=/(\d{4}-\d{3}-\d{4})/;
+const cfKey=code=>{ const m=CF_RE.exec(String(code||'')); return m?m[1]:''; };      // รหัส 11 หลัก หรือ '' ถ้าไม่ครบ
+const cfPrefixOf=k=>CF_PRE+k+'-';                                                   // prefix แบบใหม่ วพบ.สร.0000-000-0000-
+function cfPrefix(c){ const k=cfKey(c.code)||cfKey(c.prefix); return k?cfPrefixOf(k):''; }
 function codeGroups(){ const m=new Map();
-  const grp=p=>{ let g=m.get(p); if(!g) m.set(p,g={prefix:p,count:0,names:new Map(),words:new Set([p]),catName:''}); return g; };
-  list().forEach(r=>{ const a=r.data, s=C.splitCode(a.code); if(!s||!s.prefix.trim()) return; const g=grp(s.prefix); g.count++;
+  const grp=p=>{ let g=m.get(p); if(!g) m.set(p,g={prefix:p,count:0,names:new Map(),words:new Set([p,p.slice(CF_PRE.length,-1)]),catName:''}); return g; };
+  list().forEach(r=>{ const a=r.data, k=cfKey(a.code); if(!k) return; const g=grp(cfPrefixOf(k)); g.count++;
     const nm=String(a.name||'').trim(); if(nm) g.names.set(nm,(g.names.get(nm)||0)+1);
     [a.name,a.brand,a.model,a.cat].forEach(w=>{ w=String(w||'').trim(); if(w) g.words.add(w); }); });
   cfCatalog().forEach(c=>{ if(!c) return; const p=cfPrefix(c); if(!p) return; const g=grp(p); const nm=String(c.name||'').trim();
@@ -725,11 +731,12 @@ VIEWS.disp=el=>{
   el.innerHTML=`<div class="card"><h3 style="margin-top:0">รอพิจารณาจำหน่าย (${waiting.length})</h3><p class="small muted">ครุภัณฑ์สถานะ ชำรุด/เสื่อมสภาพ/หมดความจำเป็น/สูญหาย/ไม่พบ ที่ยังไม่อยู่ในเรื่องจำหน่าย</p>
   <table class="t"><thead><tr><th><input type="checkbox" id="wAll"></th><th>เลข</th><th>รายการ</th><th>สถานะ</th><th class="num">ราคา</th><th class="num">ค่าซ่อมสะสม</th></tr></thead><tbody>
   ${waiting.map(r=>`<tr><td><input type="checkbox" class="wSel" value="${r.id}"></td><td>${E(r.data.code)}</td><td>${E(r.data.name)}</td><td>${statusTag(r.data)}</td><td class="num">${money(r.data.price)}</td><td class="num">${money(repairTotal(r.data))}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">ไม่มี</td></tr>'}</tbody></table>
-  <button class="b p" id="wNew" style="margin-top:8px">สร้างเรื่องจำหน่ายจากรายการที่เลือก</button></div>
+  <div class="row" style="margin-top:8px"><button class="b p" id="wNew">สร้างเรื่องจำหน่ายจากรายการที่เลือก</button><button class="b" id="wPaste">วางเลขครุภัณฑ์หลายเลข</button></div></div>
   <div class="card"><h3 style="margin-top:0">เรื่องจำหน่าย</h3><table class="t"><thead><tr><th>เรื่อง</th><th class="num">รายการ</th><th>ขั้นล่าสุด</th><th>เตือน</th></tr></thead><tbody>
   ${cases.map(([k,c])=>{ const last=[...DSTEP].reverse().find(([s])=>c.steps&&c.steps[s]&&(c.steps[s].date||c.steps[s].skip)); return `<tr class="click" data-k="${E(k)}"><td>${E(c.title)}</td><td class="num">${(c.assetIds||[]).length}</td><td>${last?E(last[1]):'—'}${c.done?' <span class="tag ok">เสร็จ</span>':''}</td><td>${dispWarn(c)}</td></tr>`; }).join('')||'<tr><td colspan="4" class="muted">ยังไม่มี</td></tr>'}</tbody></table></div>`;
   $('#wAll').onchange=e=>$$('.wSel').forEach(c=>c.checked=e.target.checked);
   $('#wNew').onclick=()=>{ const ids=$$('.wSel:checked').map(c=>c.value); if(!ids.length) return toast('ยังไม่ได้เลือก'); newDisposal(ids); };
+  $('#wPaste').onclick=()=>pasteCodesDialog();
   $$('tr[data-k]',el).forEach(tr=>tr.onclick=()=>dispDialog(tr.dataset.k));
 };
 function daysBetween(a,b){ return Math.round((new Date(b)-new Date(a))/86400000); }
@@ -738,6 +745,44 @@ function dispWarn(c){ const s=c.steps||{}, w=[];
   if(s.writeoff&&s.writeoff.date&&!(s.sao&&s.sao.date)){ const d=30-daysBetween(s.writeoff.date,todayISO()); w.push(`<span class="tag ${d<7?'bad':'warn'}">แจ้ง สตง. ${d>=0?'เหลือ '+d+' วัน':'เลยกำหนด '+(-d)+' วัน'}</span>`); }
   if(s.writeoff&&s.writeoff.date&&(c.assetIds||[]).some(id=>{ const a=A(id); return a&&C.unitPrice(a)>=10000&&(a.gfmis||[]).length&&!c.gfmisCut; })) w.push('<span class="tag warn">รอตัดสินทรัพย์ใน GFMIS</span>');
   return w.join(''); }
+/* วางเลขครุภัณฑ์หลายเลข → พบ / ไม่พบ / พบมากกว่า 1 รายการ → ยืนยัน → "ใช้งาน" เปลี่ยนเป็น "ชำรุด" (บันทึกประวัติ) → newDisposal(ids)
+   จับคู่กับ data.code แบบไม่สนช่องว่าง · ไม่ลบ/ไม่แก้ข้อมูลอื่น · แสดงข้อความด้วย textContent */
+const pcKey=s=>C.norm(s).replace(/\s+/g,'');
+function pasteMatch(text,rows,openIds){
+  const idx=new Map(); rows.forEach(r=>{ const k=pcKey(r.data.code); if(!k) return; (idx.get(k)||idx.set(k,[]).get(k)).push(r); });
+  const seen=new Set(), found=[], missing=[], multi=[];
+  String(text||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean).forEach(line=>{ const k=pcKey(line); if(seen.has(k)) return; seen.add(k);
+    const hit=idx.get(k)||[]; const why=r=>C.OUT_STATUS[r.data.status]?'จำหน่าย/โอนออกแล้ว':(openIds.has(r.id)?'อยู่ในเรื่องจำหน่ายที่ยังไม่เสร็จแล้ว':'');
+    if(!hit.length) missing.push(line); else if(hit.length===1) found.push({line,r:hit[0],skip:why(hit[0])}); else multi.push({line,rs:hit.map(r=>({r,skip:why(r)}))}); });
+  return {found,missing,multi}; }
+function pasteCodesDialog(){
+  const openIds=new Set(); Object.values(KV.disp||{}).forEach(c=>{ if(!c.done) (c.assetIds||[]).forEach(id=>openIds.add(id)); });
+  const el=ov('วางเลขครุภัณฑ์หลายเลข',`<p class="small muted">วางเลขครุภัณฑ์ทีละบรรทัด (คัดลอกจาก Excel ได้) ระบบเทียบกับเลขในทะเบียนโดยไม่สนช่องว่าง</p>
+    <textarea id="pcText" style="width:100%;min-height:140px" placeholder="วพบ.สร.7440-001-0001-01/69"></textarea>
+    <div class="row" style="margin-top:6px"><button class="b" id="pcCheck">ตรวจเลข</button><span class="small muted" id="pcSum"></span></div><div id="pcRes"></div>`,
+    `<button class="b p" id="pcOk" disabled>ยืนยัน: เปลี่ยน "ใช้งาน" เป็น "ชำรุด" และสร้างเรื่องจำหน่าย</button>`,true);
+  const out=$('#pcRes',el), mk=(tag,cls,txt)=>{ const n=document.createElement(tag); if(cls) n.className=cls; if(txt!=null) n.textContent=txt; return n; };
+  const itemText=r=>[r.data.code,r.data.name,STATUS[r.data.status||'use']||r.data.status,placeText(r.data)].filter(Boolean).join(' · ');
+  const pick=(name,value,label,checked,disabled,type)=>{ const l=mk('label','small'); l.style.display='block'; const i=mk('input'); i.type=type||'checkbox'; i.name=name; i.value=value; i.checked=!!checked; i.disabled=!!disabled; l.appendChild(i); l.appendChild(document.createTextNode(' '+label)); return l; };
+  const chosen=()=>[...new Set($$('#pcRes input:checked',el).map(i=>i.value).filter(v=>v&&ASSETS.has(v)))];
+  const upd=()=>{ const n=chosen().length; $('#pcOk',el).disabled=!n; $('#pcSum',el).textContent=n?'เลือกแล้ว '+n+' รายการ':''; };
+  $('#pcCheck',el).onclick=()=>{ out.textContent=''; const R=pasteMatch($('#pcText',el).value,list(),openIds);
+    const sec=(t,n)=>{ const d=mk('div'); d.appendChild(mk('div','sec',t+' ('+n+')')); out.appendChild(d); return d; };
+    const f=sec('พบ',R.found.length); R.found.forEach(x=>f.appendChild(pick('pcF',x.r.id,itemText(x.r)+(x.skip?' — '+x.skip:''),!x.skip,!!x.skip)));
+    const m=sec('พบมากกว่า 1 รายการ — เลือกเอง',R.multi.length); R.multi.forEach((x,i)=>{ const g=mk('div'); g.style.margin='4px 0 6px'; g.appendChild(mk('div',null,x.line));
+      x.rs.forEach(y=>g.appendChild(pick('pcM'+i,y.r.id,itemText(y.r)+(y.skip?' — '+y.skip:''),false,!!y.skip,'radio'))); g.appendChild(pick('pcM'+i,'','ไม่เลือก',true,false,'radio')); m.appendChild(g); });
+    const s=sec('ไม่พบ',R.missing.length); R.missing.forEach(x=>s.appendChild(mk('div','small',x)));
+    if(!R.found.length&&!R.multi.length&&!R.missing.length) out.appendChild(mk('p','muted','ยังไม่ได้วางเลข'));
+    upd(); };
+  out.addEventListener('change',upd);
+  $('#pcOk',el).onclick=async()=>{ const ids=chosen(); if(!ids.length) return; const use=ids.filter(id=>(A(id).status||'use')==='use');
+    if(!confirm(`สร้างเรื่องจำหน่าย ${ids.length} รายการ\nรายการที่สถานะ "ใช้งาน" ${use.length} รายการ จะเปลี่ยนเป็น "ชำรุด" ก่อน (บันทึกประวัติ)`)) return;
+    $('#pcOk',el).disabled=true; const fail=[];
+    for(const id of use){ const n=JSON.parse(JSON.stringify(A(id))); n.status='broken'; addHist(n,'status','เปลี่ยนสถานะ ใช้งาน → ชำรุด (วางเลขหลายเลขเพื่อจำหน่าย)');
+      try{ await saveAsset(id,n); }catch(e){ fail.push((n.code||id)+': '+e.message); } }
+    if(fail.length){ upd(); return alert('เปลี่ยนสถานะไม่สำเร็จ '+fail.length+' รายการ (ยังไม่ได้สร้างเรื่องจำหน่าย):\n'+fail.join('\n')); }
+    el.remove(); newDisposal(ids); };
+}
 async function newDisposal(ids){
   const title=prompt('ชื่อเรื่อง (เช่น จำหน่ายครุภัณฑ์ชำรุดจากการตรวจสอบประจำปี 2569)','จำหน่ายครุภัณฑ์ชำรุด'); if(!title) return;
   const k=uid(); try{ await saveKV('disp',k,{title,assetIds:ids,steps:{},createdAt:new Date().toISOString(),by:APP.me});
