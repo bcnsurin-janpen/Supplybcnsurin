@@ -798,6 +798,9 @@ function dispBody(c){ return `<table class="t"><thead><tr><th>ขั้นตอ
       <td>${s==='approve'?`<select data-s="${s}" data-k="method">${opt(DMETH,x.method,'วิธีจำหน่าย')}</select>`:s==='act'?`<input data-s="${s}" data-k="party" placeholder="ผู้ซื้อ/ผู้รับโอน" value="${E(x.party)}"><input data-s="${s}" data-k="amount" placeholder="เงินที่ได้ (บาท)" value="${E(x.amount)}">`:`<input data-s="${s}" data-k="note" value="${E(x.note)}">`}</td></tr>`; }).join('')}</tbody></table>
     <p><label><input type="checkbox" id="dCut" ${c.gfmisCut?'checked':''}> ตัดสินทรัพย์ใน New GFMIS Thai แล้ว</label></p>
     <div class="sec">รายการ (${(c.assetIds||[]).length})</div><table class="t"><thead><tr><th>เลข</th><th>รายการ</th><th class="num">ราคา</th><th>ได้มา</th><th>สถานะ</th></tr></thead><tbody>${(c.assetIds||[]).map(id=>{ const a=A(id)||{}; return `<tr><td>${E(a.code)}</td><td>${E(a.name)}</td><td class="num">${money(a.price)}</td><td>${E(dTH(a.acq))}</td><td>${statusTag(a)}</td></tr>`; }).join('')}</tbody></table>`; }
+/* เทียบค่าแบบไม่สนลำดับ key (Postgres jsonb เรียง key ใหม่) · ค่าว่าง ""/null/ไม่มี key ถือว่าเท่ากัน */
+function canonVal(v){ if(Array.isArray(v)) return v.map(canonVal); if(v&&typeof v==='object'){ const o={}; Object.keys(v).sort().forEach(k=>{ const x=canonVal(v[k]); if(x===undefined||x===null||x==='') return; if(x&&typeof x==='object'&&!Array.isArray(x)&&!Object.keys(x).length) return; o[k]=x; }); return o; } return v; }
+function sameVal(a,b){ return JSON.stringify(canonVal(a===undefined?{}:a))===JSON.stringify(canonVal(b===undefined?{}:b)); }
 async function dispRead(k){ const {data,error}=await APP.sb.from('ast_kv').select('data,version').eq('kind','disp').eq('id',k).maybeSingle(); if(error) throw error; return data; }
 function dispDialog(k){
   const opened=$$('.ov').find(o=>o.dataset.disp===k); if(opened){ opened.scrollTop=0; return; }   // เปิดเรื่องเดียวกันซ้อนไม่ได้
@@ -828,7 +831,7 @@ function dispDialog(k){
       let bad=0; if(wo){ for(const id of c.assetIds||[]){ const a=A(id); if(!a||a.status==='disposed') continue; const n=JSON.parse(JSON.stringify(a)); n.status=(c.steps.approve&&c.steps.approve.method==='โอน')?'transferred':'disposed'; n.outDate=wo; n.dispose={caseId:k,date:wo,method:(c.steps.approve||{}).method||'',no:(c.steps.writeoff||{}).no||''}; addHist(n,'dispose',`ลงจ่ายออกจากทะเบียน ${dTH(wo)} (${n.dispose.method})`); try{ await saveAsset(id,n); }catch(e){ bad++; } } }
       let row=null; try{ row=await dispRead(k); }catch(e){}
       if(!row){ dirty=false; render(); msg('บันทึกแล้ว เวลา '+hhmm()+' แต่อ่านค่ากลับจากฐานข้อมูลไม่ได้ — กด F5 เพื่อตรวจ','bad'); return; }
-      const same=JSON.stringify(row.data.steps||{})===JSON.stringify(c.steps)&&!!row.data.gfmisCut===!!c.gfmisCut;
+      const same=sameVal(row.data.steps,c.steps)&&!!row.data.gfmisCut===!!c.gfmisCut;
       show(row); render();
       if(!same) msg('บันทึกแล้ว แต่ค่าที่อ่านกลับจากฐานข้อมูลไม่ตรงกับที่กรอก — ตรวจข้อมูลบนจอ (แสดงตามฐานข้อมูล)','bad');
       else if(bad) msg('บันทึกขั้นตอนแล้ว เวลา '+hhmm()+' (ตรวจกับฐานข้อมูลแล้ว) แต่ลงจ่ายครุภัณฑ์ไม่สำเร็จ '+bad+' รายการ — กดบันทึกอีกครั้ง','bad');
