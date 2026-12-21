@@ -192,8 +192,9 @@ async function poll(){
   const since=APP.lastSync; APP.lastSync=new Date().toISOString();
   const a=await APP.sb.from('ast_assets').select('id,code,data,version,updated_at').gt('updated_at',since);
   const k=await APP.sb.from('ast_kv').select('kind,id,data,version,updated_at').gt('updated_at',since);
-  let n=0; if(!a.error) a.data.forEach(r=>{ ASSETS.set(r.id,r); n++; });
-  if(!k.error) k.data.forEach(r=>{ (KV[r.kind]=KV[r.kind]||{})[r.id]=r.data; KVV[r.kind+'/'+r.id]=r.version; n++; });
+  /* ผลของ poll อาจตอบกลับช้ากว่าการบันทึกที่เพิ่งทำ → ข้ามแถวที่ version เก่ากว่าที่มีอยู่ (กันค่าเก่าเขียนทับค่าใหม่บนจอ) */
+  let n=0; if(!a.error) a.data.forEach(r=>{ const cur=ASSETS.get(r.id); if(cur&&num(cur.version)>num(r.version)) return; ASSETS.set(r.id,r); n++; });
+  if(!k.error) k.data.forEach(r=>{ const key=r.kind+'/'+r.id; if(num(KVV[key])>num(r.version)) return; (KV[r.kind]=KV[r.kind]||{})[r.id]=r.data; KVV[key]=r.version; n++; });
   if(n){ render(); }
 }
 function A(id){ const r=ASSETS.get(id); return r?r.data:null; }
@@ -789,21 +790,51 @@ async function newDisposal(ids){
     for(const id of ids){ const a=JSON.parse(JSON.stringify(A(id))); if(!['lost','notfound'].includes(a.status)){ a.status='disposing'; } addHist(a,'disp','เข้าเรื่องจำหน่าย: '+title); try{ await saveAsset(id,a); }catch(e){} }
     APP.tab='disp'; buildNav(); render(); dispDialog(k); }catch(e){ alert(e.message); }
 }
-function dispDialog(k){
-  const c=JSON.parse(JSON.stringify(KV.disp[k])); c.steps=c.steps||{};
-  const el=ov('เรื่องจำหน่าย: '+E(c.title),`<table class="t"><thead><tr><th>ขั้นตอน</th><th>เลขที่หนังสือ</th><th>วันที่</th><th>รายละเอียด</th></tr></thead><tbody>
+/* หน้าต่างเรื่องจำหน่าย: บันทึกได้หลายรอบโดยไม่ปิดหน้าต่าง · หลังบันทึกอ่านค่าจากฐานข้อมูลกลับมาแสดง
+   บันทึกเฉพาะเมื่อ version ในฐานข้อมูลยังเท่ากับตอนเปิด/บันทึกล่าสุด (กันค่าเก่าเขียนทับค่าใหม่) · ขั้น 5 ทำงานเหมือนเดิม */
+function dispBody(c){ return `<table class="t"><thead><tr><th>ขั้นตอน</th><th>เลขที่หนังสือ</th><th>วันที่</th><th>รายละเอียด</th></tr></thead><tbody>
     ${DSTEP.map(([s,t])=>{ const x=c.steps[s]||{}; return `<tr><td>${t}${s==='fact'?`<div class="small"><label><input type="checkbox" data-s="${s}" data-k="skip" ${x.skip?'checked':''}> ข้าม (เสื่อมสภาพจากการใช้งานปกติ)</label></div>`:''}</td>
       <td><input data-s="${s}" data-k="no" value="${E(x.no)}"></td><td><input type="date" data-s="${s}" data-k="date" value="${E(x.date)}"></td>
       <td>${s==='approve'?`<select data-s="${s}" data-k="method">${opt(DMETH,x.method,'วิธีจำหน่าย')}</select>`:s==='act'?`<input data-s="${s}" data-k="party" placeholder="ผู้ซื้อ/ผู้รับโอน" value="${E(x.party)}"><input data-s="${s}" data-k="amount" placeholder="เงินที่ได้ (บาท)" value="${E(x.amount)}">`:`<input data-s="${s}" data-k="note" value="${E(x.note)}">`}</td></tr>`; }).join('')}</tbody></table>
     <p><label><input type="checkbox" id="dCut" ${c.gfmisCut?'checked':''}> ตัดสินทรัพย์ใน New GFMIS Thai แล้ว</label></p>
-    <div class="sec">รายการ (${(c.assetIds||[]).length})</div><table class="t"><thead><tr><th>เลข</th><th>รายการ</th><th class="num">ราคา</th><th>ได้มา</th><th>สถานะ</th></tr></thead><tbody>${(c.assetIds||[]).map(id=>{ const a=A(id)||{}; return `<tr><td>${E(a.code)}</td><td>${E(a.name)}</td><td class="num">${money(a.price)}</td><td>${E(dTH(a.acq))}</td><td>${statusTag(a)}</td></tr>`; }).join('')}</tbody></table>`,
-    `<button class="b p" id="dSave">บันทึก</button><button class="b" id="dList">พิมพ์บัญชีรายการ</button><span class="small muted">เมื่อกรอกวันที่ขั้น 5 แล้วบันทึก ระบบลงจ่ายครุภัณฑ์ออกจากทะเบียน (สถานะ "จำหน่ายแล้ว")</span>`,true);
-  $$('[data-s]',el).forEach(i=>i.onchange=i.oninput=()=>{ const s=i.dataset.s; c.steps[s]=c.steps[s]||{}; c.steps[s][i.dataset.k]=i.type==='checkbox'?i.checked:i.value.trim(); });
+    <div class="sec">รายการ (${(c.assetIds||[]).length})</div><table class="t"><thead><tr><th>เลข</th><th>รายการ</th><th class="num">ราคา</th><th>ได้มา</th><th>สถานะ</th></tr></thead><tbody>${(c.assetIds||[]).map(id=>{ const a=A(id)||{}; return `<tr><td>${E(a.code)}</td><td>${E(a.name)}</td><td class="num">${money(a.price)}</td><td>${E(dTH(a.acq))}</td><td>${statusTag(a)}</td></tr>`; }).join('')}</tbody></table>`; }
+async function dispRead(k){ const {data,error}=await APP.sb.from('ast_kv').select('data,version').eq('kind','disp').eq('id',k).maybeSingle(); if(error) throw error; return data; }
+function dispDialog(k){
+  const opened=$$('.ov').find(o=>o.dataset.disp===k); if(opened){ opened.scrollTop=0; return; }   // เปิดเรื่องเดียวกันซ้อนไม่ได้
+  let c=JSON.parse(JSON.stringify(KV.disp[k])); c.steps=c.steps||{}; let base=num(KVV['disp/'+k]); let dirty=false, busy=false;
+  const el=ov('เรื่องจำหน่าย: '+E(c.title),dispBody(c),
+    `<button class="b p" id="dSave">บันทึก</button><button class="b" id="dReload" style="display:none">โหลดข้อมูลล่าสุด</button><button class="b" id="dList">พิมพ์บัญชีรายการ</button><span id="dMsg" class="small" role="status"></span><span class="small muted">เมื่อกรอกวันที่ขั้น 5 แล้วบันทึก ระบบลงจ่ายครุภัณฑ์ออกจากทะเบียน (สถานะ "จำหน่ายแล้ว")</span>`,true);
+  el.dataset.disp=k;
+  const msg=(t,kind)=>{ const m=$('#dMsg',el); m.textContent=t; m.style.color=kind==='bad'?'var(--bad)':kind==='ok'?'var(--ok)':''; m.style.fontWeight=kind?'700':''; };
+  const hhmm=()=>{ const d=new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
+  const bind=()=>{ $$('[data-s]',el).forEach(i=>i.onchange=i.oninput=()=>{ const s=i.dataset.s; c.steps[s]=c.steps[s]||{}; c.steps[s][i.dataset.k]=i.type==='checkbox'?i.checked:i.value.trim(); dirty=true; msg('ยังไม่ได้บันทึก'); });
+    $('#dCut',el).onchange=()=>{ dirty=true; msg('ยังไม่ได้บันทึก'); }; };
+  const show=row=>{ c=JSON.parse(JSON.stringify(row.data)); c.steps=c.steps||{}; base=num(row.version); KV.disp[k]=row.data; KVV['disp/'+k]=row.version; $('.mb',el).innerHTML=dispBody(c); bind(); dirty=false; };
+  bind();
+  // อ่านค่าล่าสุดจากฐานข้อมูลทุกครั้งที่เปิด (ค่าบนเครื่องอาจยังไม่ทันอัปเดต)
+  dispRead(k).then(row=>{ if(row&&el.isConnected&&!dirty&&!busy&&num(row.version)!==base) show(row); }).catch(()=>{});
+  $('#dReload',el).onclick=async()=>{ if(busy) return; if(dirty&&!confirm('ข้อมูลที่กรอกแต่ยังไม่ได้บันทึกจะหายไป และแสดงตามฐานข้อมูลล่าสุด ดำเนินการต่อ?')) return;
+    try{ const row=await dispRead(k); if(!row) return msg('ไม่พบเรื่องนี้ในฐานข้อมูล','bad'); show(row); $('#dReload',el).style.display='none'; msg('แสดงข้อมูลล่าสุดจากฐานข้อมูลแล้ว'); }catch(e){ msg('โหลดข้อมูลไม่สำเร็จ: '+((e&&e.message)||e),'bad'); } };
+  $('[data-x]',el).onclick=()=>{ if(busy) return msg('กำลังบันทึก กรุณารอสักครู่','bad'); if(dirty&&!confirm('มีข้อมูลที่ยังไม่ได้บันทึก ต้องการปิดหน้าต่างโดยไม่บันทึกหรือไม่?')) return; el.remove(); render(); };
   $('#dList',el).onclick=()=>PRINT.disposalList(c);
-  $('#dSave',el).onclick=async()=>{ c.gfmisCut=$('#dCut',el).checked; const wo=c.steps.writeoff&&c.steps.writeoff.date; c.done=!!(wo&&c.steps.sao&&c.steps.sao.date);
-    try{ await saveKV('disp',k,c);
-      if(wo){ for(const id of c.assetIds||[]){ const a=A(id); if(!a||a.status==='disposed') continue; const n=JSON.parse(JSON.stringify(a)); n.status=(c.steps.approve&&c.steps.approve.method==='โอน')?'transferred':'disposed'; n.outDate=wo; n.dispose={caseId:k,date:wo,method:(c.steps.approve||{}).method||'',no:(c.steps.writeoff||{}).no||''}; addHist(n,'dispose',`ลงจ่ายออกจากทะเบียน ${dTH(wo)} (${n.dispose.method})`); try{ await saveAsset(id,n); }catch(e){} } }
-      toast('บันทึกแล้ว'); el.remove(); render(); }catch(e){ alert(e.message); } };
+  $('#dSave',el).onclick=async()=>{ if(busy) return; busy=true; $('#dSave',el).disabled=true; msg('กำลังบันทึก…');
+    try{
+      c.gfmisCut=$('#dCut',el).checked; const wo=c.steps.writeoff&&c.steps.writeoff.date; c.done=!!(wo&&c.steps.sao&&c.steps.sao.date);
+      const {data:upd,error}=await APP.sb.from('ast_kv').update({data:c,version:base+1}).eq('kind','disp').eq('id',k).eq('version',base).select('version').single();
+      if(error){ let cur=null; try{ cur=await dispRead(k); }catch(e2){}
+        if(cur&&num(cur.version)!==base){ $('#dReload',el).style.display=''; msg('บันทึกไม่สำเร็จ: เรื่องนี้ถูกแก้ไขจากหน้าต่างอื่นหรือผู้ใช้อื่นหลังจากเปิดหน้าต่างนี้ ระบบไม่ได้บันทึกทับ — กด "โหลดข้อมูลล่าสุด" แล้วกรอกส่วนที่ต้องการอีกครั้ง','bad'); return; }
+        throw error; }
+      KVV['disp/'+k]=upd.version; KV.disp[k]=JSON.parse(JSON.stringify(c)); base=num(upd.version);
+      let bad=0; if(wo){ for(const id of c.assetIds||[]){ const a=A(id); if(!a||a.status==='disposed') continue; const n=JSON.parse(JSON.stringify(a)); n.status=(c.steps.approve&&c.steps.approve.method==='โอน')?'transferred':'disposed'; n.outDate=wo; n.dispose={caseId:k,date:wo,method:(c.steps.approve||{}).method||'',no:(c.steps.writeoff||{}).no||''}; addHist(n,'dispose',`ลงจ่ายออกจากทะเบียน ${dTH(wo)} (${n.dispose.method})`); try{ await saveAsset(id,n); }catch(e){ bad++; } } }
+      let row=null; try{ row=await dispRead(k); }catch(e){}
+      if(!row){ dirty=false; render(); msg('บันทึกแล้ว เวลา '+hhmm()+' แต่อ่านค่ากลับจากฐานข้อมูลไม่ได้ — กด F5 เพื่อตรวจ','bad'); return; }
+      const same=JSON.stringify(row.data.steps||{})===JSON.stringify(c.steps)&&!!row.data.gfmisCut===!!c.gfmisCut;
+      show(row); render();
+      if(!same) msg('บันทึกแล้ว แต่ค่าที่อ่านกลับจากฐานข้อมูลไม่ตรงกับที่กรอก — ตรวจข้อมูลบนจอ (แสดงตามฐานข้อมูล)','bad');
+      else if(bad) msg('บันทึกขั้นตอนแล้ว เวลา '+hhmm()+' (ตรวจกับฐานข้อมูลแล้ว) แต่ลงจ่ายครุภัณฑ์ไม่สำเร็จ '+bad+' รายการ — กดบันทึกอีกครั้ง','bad');
+      else msg('บันทึกแล้ว เวลา '+hhmm()+' (ตรวจกับฐานข้อมูลแล้ว)','ok');
+    }catch(e){ msg('บันทึกไม่สำเร็จ: '+((e&&e.message)||e)+' — ข้อมูลบนจอยังอยู่ ลองกด "บันทึก" อีกครั้ง','bad'); }
+    finally{ busy=false; $('#dSave',el).disabled=false; } };
 }
 
 /* ---------- GFMIS: จับคู่เลขสินทรัพย์กับครุภัณฑ์ ---------- */
