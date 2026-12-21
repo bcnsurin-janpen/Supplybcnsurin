@@ -456,7 +456,7 @@ function renderView() {
   if (ROLE === "dashboard" && isStaff() && !PRINT_REP) loadPrintRep().then(function () { if (ROLE === "dashboard" && PRINT_REP) renderView(); });
   eyes(body);
 }
-function badgeHTML(status, r) { var s = STATUS[status] || STATUS.new, vl = r ? vStatusLabel(r) : null; return '<span class="badge badge-' + s.color + '">' + (vl || s.label) + (r && isVeh(r) ? " 🚗" : "") + "</span>"; }
+function badgeHTML(status, r) { var s = STATUS[status] || STATUS.new, vl = r ? vStatusLabel(r) : null; return '<span class="badge badge-' + s.color + '">' + (vl || s.label) + (r && isVeh(r) ? " 🚗" : "") + "</span>" + bfChip(r); }
 function stepsHTML(status, r) {
   var V = r && isVeh(r), step = V ? vehStep(status) : (STATUS[status] || STATUS.new).step, LB = V ? VEH_STEPS : STEP_LABELS;
   return '<div class="steps">' + LB.map(function (label, i) { var idx = i + 1, done = idx < step, active = idx === step;
@@ -787,7 +787,7 @@ async function pfWord() {
 function viewJobDetail(id) {
   var r = find(id); if (!r) return;
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:600px"><div class="modal-head"><h3>รายละเอียดงาน ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
-    (r.status === "cancelled" ? '<div class="hint">งานนี้ถูกยกเลิกแล้ว' + (r.cancelledDate ? " เมื่อ " + fmtDateTime(r.cancelledDate) : "") + (r.cancelReason ? " — เหตุผล: " + esc(r.cancelReason) : "") + "</div>" : stepsHTML(r.status, r)) +
+    (r.status === "cancelled" ? '<div class="hint">งานนี้ถูกยกเลิกแล้ว' + (r.cancelledDate ? " เมื่อ " + fmtDateTime(r.cancelledDate) : "") + (r.cancelReason ? " — เหตุผล: " + esc(r.cancelReason) : "") + "</div>" : stepsHTML(r.status, r)) + bfNoteHTML(r) +
     '<div class="detail-grid" style="margin-top:14px">' +
     "<div>รายการ: " + esc(r.itemName) + "</div><div>หมวดหมู่: " + esc(r.category) + "</div>" +
     "<div>ผู้แจ้ง: " + whoCell(r) + "</div><div>ตำแหน่ง: " + esc(dash(r.requesterPosition)) + "</div>" +
@@ -1285,7 +1285,7 @@ async function openDrilldown(title, rows) {
 /* ---------- ทะเบียนครุภัณฑ์ (โหลดหลังเข้าระบบเท่านั้น) ---------- */
 async function loadAssets() { if (ASSETS) return ASSETS; try { var d = await rpc("fix_assets"); ASSETS = (d && d.rows) || []; } catch (e) { ASSETS = []; } return ASSETS; }
 /* ids ของช่องค้นหาครุภัณฑ์: ฟอร์มแจ้งซ่อม (req) และหน้าต่างแก้ไข (edit) */
-var ASSET_FIELDS = { req: ["reqAsset", "reqItem", "assetNoDatalist", "assetDatalist", "reqRoom", "reqArea"], edit: ["editAsset", "editItem", "editAssetNoDatalist", "editItemDatalist", "editRoom", "editArea"] };
+var ASSET_FIELDS = { req: ["reqAsset", "reqItem", "assetNoDatalist", "assetDatalist", "reqRoom", "reqArea"], edit: ["editAsset", "editItem", "editAssetNoDatalist", "editItemDatalist", "editRoom", "editArea"], bf: ["bfAsset", "bfItem", "bfAssetNoDatalist", "bfItemDatalist", "bfRoom", "bfArea"] };
 function fillAssetDatalists(px) {
   var F = ASSET_FIELDS[px || "req"];
   var q = ($(F[0]) ? $(F[0]).value : "").trim().toLowerCase(), q2 = ($(F[1]) ? $(F[1]).value : "").trim().toLowerCase();
@@ -1321,7 +1321,7 @@ function confirmLooseAsset(px) {
   if (confirm(msg)) { onReqAssetInput(v, px); el.focus(); return false; }
   return true;
 }
-function onReqAssetInput(v, px) { var F = ASSET_FIELDS[px || "req"]; fillAssetDatalists(px); v = v.trim(); var w = $(px === "edit" ? "editAssetWarn" : "reqAssetWarn"); if (w) { w.textContent = ""; w.style.display = "none"; } if (!v || !ASSETS) return; var m = ASSETS.find(function (a) { return a[0] === v; }); if (!m) { var L = assetLoose(v); ASSET_LOOSE[px || "req"] = L; if (L.length && w) { w.innerHTML = "<b>เลขที่พิมพ์ไม่ตรงทะเบียนพอดี</b> แต่ใกล้เคียงกับเลขในทะเบียน" + (L.length > 1 ? " " + L.length + " รายการ (เลือกตัวที่ถูก)" : "") + ":" + L.map(function (a, i) { return '<div style="margin-top:6px"><button type="button" class="btn btn-primary btn-sm" onclick="useLooseAsset(\'' + (px || "req") + "'," + i + ')">ใช้เลขนี้</button> <b>' + esc(a[0]) + "</b> · " + esc(a[1]) + (a[2] ? " · " + esc(a[2]) : "") + "</div>"; }).join("") + '<div style="margin-top:6px">ถ้าไม่ใช่ ให้ตรวจเลขที่ตัวครุภัณฑ์อีกครั้ง หรือส่งตามที่พิมพ์ได้</div>'; w.style.display = ""; } return; } if (m) { $(F[1]).value = m[1]; if (m[2] && !$(F[4]).value) $(F[5]).value = $(F[5]).value || m[2]; if (m.length === 4 && m[3] && w) { w.textContent = "⚠ ทะเบียนครุภัณฑ์บันทึกสถานะของเลขนี้ว่า \"" + m[3] + "\" — ตรวจเลขครุภัณฑ์อีกครั้ง ถ้าถูกต้องแจ้งซ่อมต่อได้ และแจ้งเจ้าหน้าที่พัสดุ"; w.style.display = ""; } } }
+function onReqAssetInput(v, px) { var F = ASSET_FIELDS[px || "req"]; fillAssetDatalists(px); v = v.trim(); var w = $(px === "edit" ? "editAssetWarn" : px === "bf" ? "bfAssetWarn" : "reqAssetWarn"); if (w) { w.textContent = ""; w.style.display = "none"; } if (!v || !ASSETS) return; var m = ASSETS.find(function (a) { return a[0] === v; }); if (!m) { var L = assetLoose(v); ASSET_LOOSE[px || "req"] = L; if (L.length && w) { w.innerHTML = "<b>เลขที่พิมพ์ไม่ตรงทะเบียนพอดี</b> แต่ใกล้เคียงกับเลขในทะเบียน" + (L.length > 1 ? " " + L.length + " รายการ (เลือกตัวที่ถูก)" : "") + ":" + L.map(function (a, i) { return '<div style="margin-top:6px"><button type="button" class="btn btn-primary btn-sm" onclick="useLooseAsset(\'' + (px || "req") + "'," + i + ')">ใช้เลขนี้</button> <b>' + esc(a[0]) + "</b> · " + esc(a[1]) + (a[2] ? " · " + esc(a[2]) : "") + "</div>"; }).join("") + '<div style="margin-top:6px">ถ้าไม่ใช่ ให้ตรวจเลขที่ตัวครุภัณฑ์อีกครั้ง หรือส่งตามที่พิมพ์ได้</div>'; w.style.display = ""; } return; } if (m) { $(F[1]).value = m[1]; if (m[2] && !$(F[4]).value) $(F[5]).value = $(F[5]).value || m[2]; if (m.length === 4 && m[3] && w) { w.textContent = "⚠ ทะเบียนครุภัณฑ์บันทึกสถานะของเลขนี้ว่า \"" + m[3] + "\" — ตรวจเลขครุภัณฑ์อีกครั้ง ถ้าถูกต้องแจ้งซ่อมต่อได้ และแจ้งเจ้าหน้าที่พัสดุ"; w.style.display = ""; } } }
 function assetsHTML() {
   return '<div class="card"><h2>📄 ทะเบียนครุภัณฑ์</h2><p class="hint" id="assetHint">กำลังโหลดทะเบียนครุภัณฑ์...</p><input id="assetSearch" class="inp" placeholder="🔍 ค้นหาชื่อครุภัณฑ์ เลขครุภัณฑ์ หรือที่ตั้ง" oninput="ASSET_SHOWN=300;refreshAssetList()" style="margin-bottom:12px"><div id="assetListItems" class="center-col" style="max-height:560px"></div><div id="assetLoadMoreWrap" class="load-more-wrap"></div></div>';
 }
@@ -1455,7 +1455,7 @@ async function deleteRequestAction(id) {
 /* ---------- ส่วนกลาง (จ่ายงาน) ---------- */
 function centralHTML() {
   var editable = canAct("dispatcher"), queue = REQS.filter(function (r) { return r.status === "new" && !isVeh(r); });
-  return areaCardHTML() + '<div class="card"><h2>📤 งานแจ้งซ่อมรอมอบหมาย (' + queue.length + ')</h2><p class="hint">เมื่อมอบหมายแล้ว ผู้เขียนใบส่งซ่อมและช่างจะเห็นงานทันที — เลือกช่างได้ 1-2 คนต่องาน</p>' + (!editable ? readonlyBanner("ส่วนกลาง (ผู้จ่ายงาน)") : "") +
+  return bfBtnHTML() + areaCardHTML() + '<div class="card"><h2>📤 งานแจ้งซ่อมรอมอบหมาย (' + queue.length + ')</h2><p class="hint">เมื่อมอบหมายแล้ว ผู้เขียนใบส่งซ่อมและช่างจะเห็นงานทันที — เลือกช่างได้ 1-2 คนต่องาน</p>' + (!editable ? readonlyBanner("ส่วนกลาง (ผู้จ่ายงาน)") : "") +
     (queue.length === 0 ? '<div class="empty">✅<br>ไม่มีงานรอมอบหมายในขณะนี้</div>' : queue.map(function (r) {
       var sug = (SET.category_tech || {})[r.category] || "", owns = areaOwners(r), own = owns.join(" / "), ow = owns.map(writerByName).filter(Boolean)[0]; if (!ASSIGN_PICKS[r.id]) ASSIGN_PICKS[r.id] = { writer: ow ? ow.email : "", techs: sug ? [sug] : [] }; var pick = ASSIGN_PICKS[r.id];
       return '<div class="assign-row"><div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">' + whoCell(r) + " (" + esc(dash(r.requesterPosition)) + ") · " + esc(dash(r.location)) + '</div><div class="req-sub">หมวด: ' + esc(r.category) + " · แจ้งเมื่อ " + fmtDateTime(r.createdAt) + '</div><div style="margin-top:6px">' + detailBtn(r.id) + "</div></div>" +
@@ -1510,10 +1510,175 @@ function warehouseHTML() {
   var toStart = REQS.filter(function (r) { return r.status === "tech_done"; }), inprog = REQS.filter(function (r) { return r.status === "warehouse_in_progress"; });
   var back = REQS.filter(function (r) { return r.status === "tech_final_repair"; }).slice(0, 10), done = REQS.filter(function (r) { return r.status === "completed" && (r.completionPath === "warehouse" || r.completionPath === "technician_after_warehouse"); }).slice(0, 15);
   var none = '<div class="hint">ไม่มีงาน</div>';
-  return '<div class="card" style="margin-bottom:18px"><h2>📦 งานพัสดุ</h2><p class="hint">เฉพาะงานที่ช่างซ่อมเองไม่ได้และต้องเบิก/จัดซื้อ/จ้าง/แทงชำรุด จึงจะมาถึงขั้นนี้ — กรณี "เบิกวัสดุในคลัง" และ "จัดซื้อวัสดุ" เมื่อจัดเตรียมเสร็จจะส่งกลับให้ช่างซ่อมขั้นสุดท้าย</p>' + (!editable ? readonlyBanner("เจ้าหน้าที่พัสดุ") : "") +
+  return bfBtnHTML() + '<div class="card" style="margin-bottom:18px"><h2>📦 งานพัสดุ</h2><p class="hint">เฉพาะงานที่ช่างซ่อมเองไม่ได้และต้องเบิก/จัดซื้อ/จ้าง/แทงชำรุด จึงจะมาถึงขั้นนี้ — กรณี "เบิกวัสดุในคลัง" และ "จัดซื้อวัสดุ" เมื่อจัดเตรียมเสร็จจะส่งกลับให้ช่างซ่อมขั้นสุดท้าย</p>' + (!editable ? readonlyBanner("เจ้าหน้าที่พัสดุ") : "") +
     "<h3>รอดำเนินการ (" + toStart.length + ")</h3>" + (toStart.length === 0 ? none : toStart.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(เลขช่าง ' + esc(dash(r.repairOrderNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · ช่างส่งเมื่อ " + fmtDate(r.techSentDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + vehMemoBtn(r) + ahBtn(r) + matBtn(r) + (editable ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseStart','" + r.id + "','รับเรื่อง — กรอกเลขพัสดุ',{numberLabel:'เลขพัสดุ (กรอกเอง)',numberPlaceholder:'เช่น 073/70'})\">รับเรื่อง (อยู่ระหว่างดำเนินการ)</button>" : "") + "</div>"); }).join("")) +
     '<h3 style="margin-top:16px">อยู่ระหว่างดำเนินการ (' + inprog.length + ")</h3>" + (inprog.length === 0 ? none : inprog.map(function (r) { var ret = REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0; return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + ' <span style="color:var(--slate-400);font-weight:400">(' + esc(dash(r.warehouseNo)) + ')</span></div><div class="req-sub">เงื่อนไข: ' + esc(dash(r.warehouseReason)) + " · รับเรื่องเมื่อ " + fmtDate(r.warehouseReceivedDate) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + ahBtn(r) + matBtn(r) + (editable && isVeh(r) ? vehMemoBtn(r) + "<button class=\"btn btn-primary btn-sm\" onclick=\"openVehClose('" + r.id + "')\">ปิดงานซ่อมรถ (บันทึกประวัติรถ)</button>" : "") + (editable && !isVeh(r) ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('warehouseComplete','" + r.id + "','" + (ret ? "จัดเตรียมเสร็จ — ส่งต่อช่างซ่อมขั้นสุดท้าย" : "บันทึกว่าเสร็จสิ้น") + "')\">" + (ret ? "จัดเตรียมเสร็จ (ส่งต่อช่าง)" : "เสร็จสิ้น") + "</button>" : "") + "</div>"); }).join("")) +
     '<h3 style="margin-top:16px">ส่งต่อช่างแล้ว รอช่างซ่อมขั้นสุดท้าย (' + back.length + ")</h3>" + fullHistoryTable(back, "งานส่งต่อช่าง") + '</div><div class="card"><h3>งานที่เสร็จสิ้นแล้ว</h3>' + fullHistoryTable(done, "งานพัสดุที่เสร็จสิ้นแล้ว") + "</div>";
+}
+
+/* ====================== ลงใบซ่อมจากเอกสาร (ย้อนหลัง) — RPC fix_backfill (SQL 38) ======================
+   ใช้ได้เฉพาะผู้ดูแลระบบ / ส่วนกลาง (dispatcher) / เจ้าหน้าที่พัสดุ (warehouse) — ฐานข้อมูลตรวจสิทธิ์ซ้ำ
+   ไม่ส่งอีเมลแจ้งใคร · ข้อความจากผู้ใช้/ฐานข้อมูลแสดงด้วย textContent หรือ esc() เท่านั้น */
+var BF = null, BF_MEMBERS = null, BF_MAT_MAX = 8;
+function canBackfill() { return isAdmin() || hasGroup("dispatcher") || hasGroup("warehouse"); }
+function bfBtnHTML() { return canBackfill() ? '<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="btn btn-ghost btn-sm" onclick="openBackfill()">📄 ลงใบซ่อมจากเอกสาร (ย้อนหลัง)</button></div>' : ""; }
+function bfByText(r) { return "ลงระบบโดย " + (r.backfilledBy || "-") + " เมื่อ " + fmtDateTime(r.backfilledAt); }
+function bfChip(r) { return r && r.backfilled ? ' <span class="badge" style="background:#fef3c7;color:#92400e;border-color:#fcd34d" title="' + attr(bfByText(r)) + '">📄 ลงจากเอกสาร</span>' : ""; }
+function bfNoteHTML(r) { return r && r.backfilled ? '<div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:#fffbeb;border:1px solid #fcd34d;color:#92400e">📄 <b>ลงจากเอกสาร (ย้อนหลัง)</b> — ' + esc(bfByText(r)) + "</div>" : ""; }
+/* วันแรกของปีงบประมาณปัจจุบัน (1 ต.ค.) */
+function bfFyStart(d) { d = d || new Date(); return (d.getMonth() >= 9 ? d.getFullYear() : d.getFullYear() - 1) + "-10-01"; }
+function bfEl(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function bfErr(e) {
+  var m = String((e && e.message) || e || "");
+  if (/[\u0E00-\u0E7F]/.test(m)) return m.replace(/^.*?invalid:\s*/, "");          // ฐานข้อมูลส่งข้อความไทยมาเอง
+  if (/not allowed|permission|denied|forbidden/i.test(m)) return "ไม่มีสิทธิ์ลงใบซ่อมย้อนหลัง (เฉพาะผู้ดูแลระบบ ส่วนกลาง และเจ้าหน้าที่พัสดุ)";
+  if (/fiscal|fy\b/i.test(m)) return "วันที่แจ้งต้องอยู่ในปีงบประมาณปัจจุบัน (ตั้งแต่ 1 ต.ค.) และไม่เกินวันนี้";
+  if (/material/i.test(m)) return "รายการวัสดุไม่ถูกต้อง: กรณีเบิกวัสดุในคลัง/จัดซื้อวัสดุ ต้องมีอย่างน้อย 1 รายการ (ไม่เกิน 8) และกรอกชื่อกับจำนวนให้ครบ";
+  if (/reason/i.test(m)) return "กรุณาเลือกวิธีดำเนินการ";
+  if (/requester|member/i.test(m)) return "ผู้แจ้งไม่อยู่ในรายชื่อสมาชิกของระบบ";
+  if (/tech/i.test(m)) return "ต้องเลือกช่าง 1-2 คน และต้องเป็นช่างในระบบ";
+  if (/repair_?order|order_?no/i.test(m)) return "กรุณากรอกเลขอ้างอิงของช่าง";
+  var t = errMsg(e);
+  return /^ทำรายการไม่สำเร็จ/.test(t) && m ? t + " — รายละเอียดจากระบบ: " + m.slice(0, 200) : t;
+}
+async function openBackfill() {
+  if (!canBackfill()) return;
+  MODAL = null; BF = { mat: [{ name: "", qty: "", unit: "" }], techs: [], busy: false };
+  var today = todayInput(), fy = bfFyStart();
+  var cats = (SET.categories || []).filter(function (c) { return c !== VEH_CAT; });
+  $("modalRoot").innerHTML = '<div class="modal-overlay"><div class="modal-box" style="max-width:720px"><div class="modal-head"><h3>📄 ลงใบซ่อมจากเอกสาร (ย้อนหลัง)</h3><button class="modal-close" id="bfClose" aria-label="ปิด">✕</button></div><div class="modal-body">' +
+    '<div id="bfForm"><p class="hint">ใช้บันทึกงานซ่อมที่เกิดขึ้นแล้วตามเอกสารจริง (ใบแจ้ง/ใบส่งซ่อม) · <b>ระบบจะไม่ส่งอีเมลแจ้งใคร</b> · ใบที่ลงจะมีป้าย "ลงจากเอกสาร"</p>' +
+    '<label class="field"><span class="lab">ผู้แจ้งซ่อม (ตามเอกสาร)<span class="req"> *</span></span><input type="text" id="bfReqQ" class="inp" placeholder="🔍 พิมพ์ชื่อ ตำแหน่ง หรืออีเมลเพื่อค้นหา" autocomplete="off"><select id="bfReq" class="inp" size="5" style="margin-top:6px"></select><span id="bfReqInfo" class="hint">⏳ กำลังโหลดรายชื่อ...</span></label>' +
+    '<label class="field"><span class="lab">เบอร์โทรศัพท์ผู้แจ้ง (ไม่บังคับ)</span><input type="tel" id="bfPhone" class="inp" maxlength="15" placeholder="08xxxxxxxx"></label>' +
+    '<label class="field"><span class="lab">หมวดหมู่งานซ่อม<span class="req"> *</span></span><select id="bfCategory" class="inp"><option value="">-- เลือก --</option>' + opts(cats) + '<option value="__other">อื่นๆ (ระบุเอง)</option></select></label>' +
+    '<label class="field" id="bfCategoryCustomWrap" style="display:none"><span class="lab">ระบุหมวดหมู่<span class="req"> *</span></span><input type="text" id="bfCategoryCustom" class="inp" maxlength="100"></label>' +
+    '<label class="field"><span class="lab">รายการที่แจ้งซ่อม<span class="req"> *</span></span><input type="text" id="bfItem" class="inp" list="bfItemDatalist" maxlength="200" oninput="fillAssetDatalists(\'bf\')" placeholder="พิมพ์เพื่อค้นหา เช่น เครื่องปรับอากาศ"></label><datalist id="bfItemDatalist"></datalist>' +
+    '<label class="field"><span class="lab">จำนวน<span class="req"> *</span></span><input type="number" id="bfQty" class="inp" min="1" max="9999" value="1"></label>' +
+    '<label class="field"><span class="lab">สาเหตุ / อาการเสีย<span class="req"> *</span></span><textarea id="bfCause" class="inp" rows="2" maxlength="2000"></textarea></label>' +
+    '<label class="field"><span class="lab">สถานที่<span class="req"> *</span></span></label><p class="hint" style="margin-top:-8px">กรอกอย่างน้อย 1 ใน 4 ช่อง</p>' +
+    '<div class="grid grid-2b" style="gap:10px;margin-bottom:4px"><label class="field"><span class="lab">อาคาร</span><select id="bfBuilding" class="inp"><option value="">-- ไม่ระบุ --</option>' + opts(SET.buildings || []) + '</select></label>' +
+    '<label class="field"><span class="lab">ชั้น</span><select id="bfFloor" class="inp"><option value="">-- ไม่ระบุ --</option>' + opts(SET.floors) + '</select></label>' +
+    '<label class="field"><span class="lab">ห้อง</span><input type="text" id="bfRoom" class="inp" list="bfRoomDatalist" maxlength="100" placeholder="เช่น 301"></label>' +
+    '<label class="field"><span class="lab">บริเวณ</span><input type="text" id="bfArea" class="inp" maxlength="200" placeholder="เช่น หน้าลิฟต์"></label></div>' +
+    '<datalist id="bfRoomDatalist">' + (SET.rooms || []).map(function (x) { return '<option value="' + attr(x) + '">'; }).join("") + "</datalist>" +
+    '<label class="field"><span class="lab">หมายเลขครุภัณฑ์ (ถ้ามี — เว้นว่างได้)</span><input type="text" id="bfAsset" class="inp" list="bfAssetNoDatalist" maxlength="100" oninput="onReqAssetInput(this.value,\'bf\')" placeholder="พิมพ์เพื่อค้นหา เช่น วพบ.สร.xxxx"></label><datalist id="bfAssetNoDatalist"></datalist><div id="bfAssetWarn" class="hint" style="display:none;color:#b45309;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;padding:6px 8px"></div>' +
+    '<p class="hint" style="margin-top:-4px">ประวัติการซ่อมของครุภัณฑ์ (จำนวนครั้ง/ยอดเงิน) แสดงหลังบันทึก และดูได้ที่ "ดูรายละเอียด" ของใบนี้เหมือนใบปกติ</p>' +
+    '<div class="grid grid-2b" style="gap:10px"><label class="field"><span class="lab">วันที่แจ้งตามเอกสาร<span class="req"> *</span></span><input type="date" id="bfReqDate" class="inp" min="' + fy + '" max="' + today + '"></label>' +
+    '<label class="field"><span class="lab">วันที่ช่างลงความเห็น<span class="req"> *</span></span><input type="date" id="bfTechDate" class="inp" min="' + fy + '" max="' + today + '"></label></div>' +
+    '<p class="hint" style="margin-top:-6px">วันที่แจ้งต้องอยู่ระหว่าง ' + esc(fmtDate(fy)) + " ถึงวันนี้ · วันที่ช่างลงความเห็นต้องไม่ก่อนวันที่แจ้ง</p>" +
+    '<div class="field"><span class="lab">ช่างผู้รับผิดชอบ (1-2 คน)<span class="req"> *</span></span><div id="bfTechs" class="tech-check-list"><span class="hint">⏳ กำลังโหลดรายชื่อช่าง...</span></div></div>' +
+    '<label class="field"><span class="lab">เลขอ้างอิงของช่าง (เลขช่าง)<span class="req"> *</span></span><input type="text" id="bfOrderNo" class="inp" maxlength="60" placeholder="เช่น ชซ-2570-0001"></label>' +
+    '<label class="field"><span class="lab">วิธีดำเนินการ<span class="req"> *</span></span><select id="bfReason" class="inp"><option value="">-- เลือก --</option>' + opts(WAREHOUSE_REASONS) + "</select></label>" +
+    '<div id="bfMatWrap" style="display:none;margin-bottom:12px"></div>' +
+    '<div id="bfMsg" class="msg" role="alert"></div><button type="button" class="btn btn-primary btn-block" id="bfNext">ตรวจสอบก่อนบันทึก</button></div>' +
+    '<div id="bfSum" style="display:none"></div><div id="bfDone" style="display:none"></div></div></div></div>';
+  var dirty = function () { return ["bfReq", "bfPhone", "bfItem", "bfCause", "bfRoom", "bfArea", "bfAsset", "bfReqDate", "bfTechDate", "bfOrderNo", "bfReason"].some(function (id) { return $(id) && $(id).value; }) || BF.techs.length > 0; };
+  $("bfClose").onclick = function () { if (BF && BF.busy) return; if ($("bfDone").style.display === "none" && dirty() && !confirm("ข้อมูลที่กรอกยังไม่ได้บันทึก ต้องการปิดหรือไม่?")) return; BF = null; closeModal(); };
+  $("bfCategory").onchange = function () { $("bfCategoryCustomWrap").style.display = this.value === "__other" ? "block" : "none"; };
+  $("bfReason").onchange = bfMatToggle;
+  $("bfReqDate").onchange = function () { $("bfTechDate").min = this.value || fy; };
+  $("bfReqQ").oninput = bfReqFill;
+  $("bfNext").onclick = bfReview;
+  loadAssets();
+  if (!BF_MEMBERS) { try { BF_MEMBERS = await rpc("fix_member_pick"); } catch (e) { BF_MEMBERS = null; if ($("bfReqInfo")) { $("bfReqInfo").textContent = "โหลดรายชื่อไม่สำเร็จ: " + bfErr(e) + " (ปิดแล้วเปิดใหม่)"; $("bfReqInfo").style.color = "#b91c1c"; } if ($("bfTechs")) $("bfTechs").textContent = ""; return; } }
+  if (!$("bfReq")) return;
+  bfReqFill(); bfTechRender();
+}
+function bfReqFill() {
+  var sel = $("bfReq"); if (!sel || !BF_MEMBERS) return; var cur = sel.value, q = ($("bfReqQ").value || "").trim().toLowerCase().replace(/\s+/g, "");
+  var L = BF_MEMBERS.filter(function (m) { return !q || (String(m.name || "") + String(m.position || "") + String(m.email || "")).toLowerCase().replace(/\s+/g, "").indexOf(q) >= 0; });
+  sel.textContent = "";
+  L.forEach(function (m) { var o = bfEl("option", null, (m.name || m.email) + (m.position ? " — " + m.position : "")); o.value = m.email; sel.appendChild(o); });
+  if (cur && L.some(function (m) { return m.email === cur; })) sel.value = cur;
+  else if (cur) { var m0 = BF_MEMBERS.find(function (m) { return m.email === cur; }); if (m0) { var o0 = bfEl("option", null, (m0.name || m0.email) + " (เลือกไว้)"); o0.value = cur; sel.insertBefore(o0, sel.firstChild); sel.value = cur; } }
+  $("bfReqInfo").textContent = "พบ " + L.length + " คน จากทั้งหมด " + BF_MEMBERS.length + " คน — คลิกชื่อเพื่อเลือก";
+}
+function bfTechRender() {
+  var box = $("bfTechs"); if (!box || !BF_MEMBERS) return; box.textContent = "";
+  var T = BF_MEMBERS.filter(function (m) { return m.tech; });
+  if (!T.length) { box.appendChild(bfEl("span", "hint", "ไม่พบรายชื่อช่างในระบบ")); return; }
+  T.forEach(function (t) { var l = bfEl("label"), c = bfEl("input"); c.type = "checkbox"; c.value = t.email; c.checked = BF.techs.indexOf(t.email) >= 0;
+    c.onchange = function () { if (c.checked) { if (BF.techs.length >= 2) { c.checked = false; showToast("เลือกช่างได้ไม่เกิน 2 คน", true); return; } BF.techs.push(t.email); } else BF.techs = BF.techs.filter(function (x) { return x !== t.email; }); };
+    l.appendChild(c); l.appendChild(document.createTextNode(" " + (t.name || t.email))); box.appendChild(l); });
+}
+function bfNeedMat() { var r = $("bfReason"); return !!r && REASONS_RETURN_TO_TECH.indexOf(r.value) >= 0; }
+function bfMatToggle() { var w = $("bfMatWrap"); if (!w) return; var on = bfNeedMat(); w.style.display = on ? "" : "none"; if (on) bfMatRender(); }
+function bfMatRender() {
+  var w = $("bfMatWrap"); if (!w || !BF) return; w.textContent = "";
+  w.appendChild(bfEl("div", "lab", "รายการวัสดุที่" + ($("bfReason").value === "จัดซื้อวัสดุ" ? "ขอซื้อ" : "ขอเบิก") + " (อย่างน้อย 1 รายการ ไม่เกิน " + BF_MAT_MAX + ") *"));
+  var tb = bfEl("table", "simple"); tb.style.width = "100%"; var th = bfEl("tr"); ["ที่", "รายการ", "จำนวน", "หน่วย", ""].forEach(function (h) { th.appendChild(bfEl("th", null, h)); }); tb.appendChild(th);
+  BF.mat.forEach(function (m, i) { var tr = bfEl("tr"); tr.appendChild(bfEl("td", null, String(i + 1)));
+    [["name", "text", "เช่น หลอดไฟ LED 18W", 150], ["qty", "number", "", 0], ["unit", "text", "หลอด", 20]].forEach(function (f) { var td = bfEl("td"), x = bfEl("input", "inp"); x.type = f[1]; if (f[3]) x.maxLength = f[3]; if (f[1] === "number") { x.min = "0"; x.step = "any"; } x.placeholder = f[2]; x.value = m[f[0]]; x.oninput = function () { m[f[0]] = x.value; }; td.appendChild(x); tr.appendChild(td); });
+    var td = bfEl("td"), del = bfEl("button", "btn btn-ghost btn-sm", "ลบ"); del.type = "button"; del.onclick = function () { BF.mat.splice(i, 1); if (!BF.mat.length) BF.mat.push({ name: "", qty: "", unit: "" }); bfMatRender(); }; td.appendChild(del); tr.appendChild(td); tb.appendChild(tr); });
+  var sc = bfEl("div"); sc.style.overflowX = "auto"; sc.appendChild(tb); w.appendChild(sc);
+  if (BF.mat.length < BF_MAT_MAX) { var add = bfEl("button", "btn btn-ghost btn-sm", "+ เพิ่มรายการ"); add.type = "button"; add.style.marginTop = "6px"; add.onclick = function () { BF.mat.push({ name: "", qty: "", unit: "" }); bfMatRender(); }; w.appendChild(add); }
+}
+/* รวบรวมค่าจากฟอร์ม → { p, errs } (ตรวจเบื้องต้นฝั่งหน้าเว็บ ฐานข้อมูลตรวจซ้ำ) */
+function bfCollect(now) {
+  var v = function (id) { return $(id) ? String($(id).value || "").trim() : ""; }, errs = [], today = todayInput(), fy = bfFyStart(now);
+  var catSel = v("bfCategory"), category = catSel === "__other" ? v("bfCategoryCustom") : catSel, reason = v("bfReason");
+  var p = { requesterEmail: v("bfReq"), requesterPhone: v("bfPhone"), category: category, itemName: v("bfItem"), quantity: v("bfQty"), cause: v("bfCause"),
+    locationBuilding: v("bfBuilding"), locationFloor: v("bfFloor"), locationRoom: v("bfRoom"), locationArea: v("bfArea"), assetNo: v("bfAsset"),
+    requestDate: v("bfReqDate"), techDate: v("bfTechDate"), techEmails: BF.techs.slice(), repairOrderNo: v("bfOrderNo"), reason: reason, materials: [] };
+  if (!p.requesterEmail) errs.push("เลือกผู้แจ้งซ่อม");
+  if (p.requesterPhone && !/^0\d{8,9}$/.test(p.requesterPhone.replace(/[-\s]/g, ""))) errs.push("เบอร์โทรศัพท์ไม่ถูกต้อง (ตัวเลข 9-10 หลัก ขึ้นต้นด้วย 0) หรือเว้นว่าง");
+  if (!category) errs.push("เลือกหมวดหมู่งานซ่อม");
+  if (!p.itemName) errs.push("กรอกรายการที่แจ้งซ่อม");
+  var q = Number(p.quantity); if (!(q >= 1 && q <= 9999 && Math.floor(q) === q)) errs.push("จำนวนต้องเป็นเลขเต็ม 1-9999");
+  if (!p.cause) errs.push("กรอกสาเหตุ / อาการเสีย");
+  if (!p.locationBuilding && !p.locationFloor && !p.locationRoom && !p.locationArea) errs.push("กรอกสถานที่อย่างน้อย 1 ช่อง (อาคาร/ชั้น/ห้อง/บริเวณ)");
+  if (!p.requestDate) errs.push("กรอกวันที่แจ้งตามเอกสาร"); else if (p.requestDate < fy || p.requestDate > today) errs.push("วันที่แจ้งต้องอยู่ระหว่าง " + fmtDate(fy) + " ถึงวันนี้");
+  if (!p.techDate) errs.push("กรอกวันที่ช่างลงความเห็น"); else if (p.techDate > today) errs.push("วันที่ช่างลงความเห็นอยู่ในอนาคต"); else if (p.requestDate && p.techDate < p.requestDate) errs.push("วันที่ช่างลงความเห็นต้องไม่ก่อนวันที่แจ้ง");
+  if (p.techEmails.length < 1 || p.techEmails.length > 2) errs.push("เลือกช่าง 1-2 คน");
+  if (!p.repairOrderNo) errs.push("กรอกเลขอ้างอิงของช่าง");
+  if (WAREHOUSE_REASONS.indexOf(reason) < 0) errs.push("เลือกวิธีดำเนินการ");
+  if (REASONS_RETURN_TO_TECH.indexOf(reason) >= 0) {
+    var bad = false; BF.mat.forEach(function (m) { var n = String(m.name || "").trim(), qq = String(m.qty || "").trim(), u = String(m.unit || "").trim();
+      if (!n && !qq && !u) return; if (!n || !(Number(qq) > 0)) { bad = true; return; } p.materials.push({ name: n, qty: (qq + " " + u).trim() }); });
+    if (bad) errs.push("รายการวัสดุ: กรอกชื่อและจำนวน (มากกว่า 0) ให้ครบทุกแถว หรือลบแถวที่ไม่ใช้");
+    else if (!p.materials.length) errs.push("กรณี" + reason + " ต้องมีรายการวัสดุอย่างน้อย 1 รายการ");
+    else if (p.materials.length > BF_MAT_MAX) errs.push("รายการวัสดุได้ไม่เกิน " + BF_MAT_MAX + " รายการ");
+  }
+  return { p: p, errs: errs };
+}
+function bfShowMsg(text) { var m = $("bfMsg"); if (!m) return; m.textContent = text; if (text) m.scrollIntoView({ block: "center" }); }
+function bfReview() {
+  bfShowMsg(""); var c = bfCollect(); if (c.errs.length) { bfShowMsg("กรุณาแก้ไข: " + c.errs.join(" · ")); return; }
+  if (!confirmLooseAsset("bf")) return; c = bfCollect();
+  var p = c.p, name = function (em) { var m = (BF_MEMBERS || []).find(function (x) { return x.email === em; }); return m ? (m.name || em) : em; };
+  var rows = [["ผู้แจ้งซ่อม", name(p.requesterEmail)], ["เบอร์โทร", p.requesterPhone || "-"], ["หมวดหมู่", p.category], ["รายการ", p.itemName + " (จำนวน " + p.quantity + ")"], ["สาเหตุ / อาการ", p.cause],
+    ["สถานที่", [[p.locationBuilding, "อาคาร"], [p.locationFloor, "ชั้น"], [p.locationRoom, "ห้อง"], [p.locationArea, ""]].filter(function (x) { return x[0]; }).map(function (x) { return x[1] && x[0].indexOf(x[1]) !== 0 ? x[1] + " " + x[0] : x[0]; }).join(" ")], ["เลขครุภัณฑ์", p.assetNo || "-"],
+    ["วันที่แจ้งตามเอกสาร", fmtDate(p.requestDate)], ["วันที่ช่างลงความเห็น", fmtDate(p.techDate)], ["ช่าง", p.techEmails.map(name).join(", ")], ["เลขอ้างอิงของช่าง", p.repairOrderNo], ["วิธีดำเนินการ", p.reason]];
+  if (p.materials.length) rows.push(["รายการวัสดุ", p.materials.map(function (m, i) { return (i + 1) + ". " + m.name + " " + m.qty; }).join(" / ")]);
+  var s = $("bfSum"); s.textContent = "";
+  s.appendChild(bfEl("h3", null, "ตรวจสอบข้อมูลก่อนบันทึก"));
+  var warn = bfEl("div", "msg", "📭 ระบบจะไม่ส่งอีเมลแจ้งใคร (ผู้แจ้ง ช่าง และผู้เกี่ยวข้องจะไม่ได้รับอีเมล) · ใบนี้จะแสดงป้าย \"ลงจากเอกสาร\" และบันทึกชื่อผู้ลงระบบ"); warn.style.margin = "8px 0 12px"; s.appendChild(warn);
+  var tb = bfEl("table", "simple"); tb.style.width = "100%"; rows.forEach(function (r) { var tr = bfEl("tr"); var a = bfEl("th", null, r[0]); a.style.width = "38%"; tr.appendChild(a); tr.appendChild(bfEl("td", null, r[1])); tb.appendChild(tr); }); s.appendChild(tb);
+  var msg = bfEl("div", "msg"); msg.id = "bfSumMsg"; msg.setAttribute("role", "alert"); s.appendChild(msg);
+  var bar = bfEl("div"); bar.style.cssText = "display:flex;gap:8px;margin-top:12px;flex-wrap:wrap";
+  var back = bfEl("button", "btn btn-ghost", "← กลับไปแก้ไข"); back.type = "button"; back.onclick = function () { if (BF.busy) return; s.style.display = "none"; $("bfForm").style.display = ""; };
+  var ok = bfEl("button", "btn btn-primary", "ยืนยันบันทึก (ไม่ส่งอีเมล)"); ok.type = "button"; ok.id = "bfOk"; ok.onclick = function () { bfSubmit(p); };
+  bar.appendChild(back); bar.appendChild(ok); s.appendChild(bar);
+  $("bfForm").style.display = "none"; s.style.display = ""; s.scrollIntoView({ block: "start" });
+}
+async function bfSubmit(p) {
+  if (!BF || BF.busy) return; BF.busy = true; $("bfOk").disabled = true; $("bfOk").textContent = "กำลังบันทึก...";
+  var row;
+  try { row = await rpc("fix_backfill", { p: p }); }
+  catch (e) { BF.busy = false; if (!$("bfForm")) return; $("bfSum").style.display = "none"; $("bfForm").style.display = ""; bfShowMsg("บันทึกไม่สำเร็จ: " + bfErr(e) + " — ข้อมูลที่กรอกยังอยู่ แก้ไขแล้วกด \"ตรวจสอบก่อนบันทึก\" อีกครั้ง"); return; }
+  BF.busy = false; if (!$("bfDone")) return;
+  var d = $("bfDone"); d.textContent = ""; $("bfSum").style.display = "none"; $("bfForm").style.display = "none"; d.style.display = "";
+  d.appendChild(bfEl("div", "msg ok", "✅ บันทึกแล้ว เลขแจ้งซ่อม " + ((row && row.requestNo) || "-") + " (ไม่ได้ส่งอีเมลแจ้งใคร)"));
+  if (row && row.backfilled) { var n = bfEl("div", "hint", bfByText(row)); n.style.marginTop = "6px"; d.appendChild(n); }
+  var ah = bfEl("div", "card"); ah.id = "bfAh"; ah.style.cssText = "padding:10px;margin:12px 0;background:#f8fafc"; ah.appendChild(bfEl("div", "hint", p.assetNo ? "⏳ กำลังโหลดประวัติการซ่อมของครุภัณฑ์..." : "ไม่ได้ระบุเลขครุภัณฑ์ จึงไม่มีประวัติการซ่อมให้แสดง")); d.appendChild(ah);
+  var bar = bfEl("div"); bar.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
+  var more = bfEl("button", "btn btn-primary", "ลงใบถัดไป"); more.type = "button"; more.onclick = openBackfill;
+  var det = bfEl("button", "btn btn-ghost", "ดูรายละเอียดใบนี้"); det.type = "button"; det.onclick = function () { if (row && find(row.id)) viewJobDetail(row.id); };
+  var cl = bfEl("button", "btn btn-ghost", "ปิด"); cl.type = "button"; cl.onclick = function () { BF = null; closeModal(); };
+  bar.appendChild(more); bar.appendChild(det); bar.appendChild(cl); d.appendChild(bar);
+  showToast("ลงใบซ่อมจากเอกสารแล้ว " + ((row && row.requestNo) || ""));
+  await reload(true);
+  if (p.assetNo && row && row.id && $("bfAh")) ahLoad(row.id, "bfAh", true);
 }
 
 /* ---------- แดชบอร์ด ---------- */
