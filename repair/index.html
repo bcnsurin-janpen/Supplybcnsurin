@@ -679,8 +679,12 @@ const money=n=>Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maxi
 const num=v=>{const n=parseFloat(String(v??"").replace(/,/g,""));return isFinite(n)?n:0;};
 const partTotal=p=>Math.round(num(p.qty)*num(p.price)*100)/100;
 const repairCost=r=>(r.parts||[]).reduce((a,p)=>a+partTotal(p),0);
-const staffPos=n=>(STAFF.find(s=>s.name===n)||{}).pos||"";
-const isStaff=n=>STAFF.some(s=>s.name===n);
+/* เทียบชื่อบุคลากรโดยไม่สนช่องว่าง (เว้นวรรค/ช่องว่างซ้ำ/ช่องว่างล่องหน) — ตรงทุกตัวอักษรก่อน ถ้าไม่ตรงจึงเทียบแบบตัดช่องว่าง */
+const nameKey=n=>String(n||"").replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g,"");
+const staffOf=n=>{const t=String(n||"").trim();if(!t)return null;const k=nameKey(t);return STAFF.find(s=>s.name===t)||STAFF.find(s=>nameKey(s.name)===k)||null;};
+const staffPos=n=>(staffOf(n)||{}).pos||"";
+const isStaff=n=>!!staffOf(n);
+const staffName=n=>{const s=staffOf(n);return s?s.name:String(n||"").trim();}; /* คืนชื่อตามรายชื่อบุคลากร ถ้าไม่พบคืนตามที่พิมพ์ */
 function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",2600);}
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800);}
 function regSort(a,b){const fa=fyOf(a.receiveDate)||0,fb=fyOf(b.receiveDate)||0;if(fa!==fb)return fa-fb;const na=parseInt(a.regNo||a.techNo)||0,nb=parseInt(b.regNo||b.techNo)||0;if(na!==nb)return na-nb;return (a.receiveDate||"").localeCompare(b.receiveDate||"")||(a.createdAt||"").localeCompare(b.createdAt||"");}
@@ -1079,7 +1083,7 @@ function openForm(r){
   $("#logBox").innerHTML=r&&r.logs&&r.logs.length?`<h3>ประวัติการดำเนินการ</h3><ul class="log">${r.logs.slice().reverse().map(l=>`<li>${thShort(l.at.slice(0,10))} ${l.at.slice(11,16)} · ${esc(l.text)} · ${esc(l.by||"")}</li>`).join("")}</ul>`:"";
   $("#dlg").showModal();
 }
-function readForm(){const o={};$$("#frm [name]").forEach(i=>o[i.name]=i.type==="number"?(i.value===""?"":num(i.value)):i.value.trim());if(o.itemType==="nonasset")o.assetNo="";o.floor=cleanFloor(o.floor);o.location=locText(o);o.parts=readParts();return o;}
+function readForm(){const o={};$$("#frm [name]").forEach(i=>o[i.name]=i.type==="number"?(i.value===""?"":num(i.value)):i.value.trim());if(o.itemType==="nonasset")o.assetNo="";o.floor=cleanFloor(o.floor);o.location=locText(o);["senderName","techName","inspName","retName"].forEach(k=>{if(o[k])o[k]=staffName(o[k]);});o.parts=readParts();return o;}
 function validate(o){
   const e=[];
   if(!o.regNo&&!o.techNo)e.push("ใส่เลขรับของงานพัสดุ หรือเลขรับของงานช่าง อย่างน้อย 1 เลข");
@@ -1246,7 +1250,7 @@ function openQuick(r){
 function saveQuick(){
   const r=qRec,st=$("#qStatus").value,e=[];
   let done=st==="done"||st==="returned"?$("#qDone").value:r.doneDate,ret=st==="returned"?$("#qRet").value:r.returnDate;
-  const retName=st==="returned"?$("#qRetName").value.trim():r.retName,insp=st==="done"||st==="returned"?$("#qInsp").value.trim():r.inspName;
+  const retName=st==="returned"?staffName($("#qRetName").value):r.retName,insp=st==="done"||st==="returned"?staffName($("#qInsp").value):r.inspName;
   if((st==="done"||st==="returned")&&!done)e.push("ใส่วันที่ซ่อมเสร็จ");
   if(st==="returned"&&!ret)e.push("ใส่วันที่รับคืน");
   if(done&&r.receiveDate&&done<r.receiveDate)e.push("วันที่ซ่อมเสร็จก่อนวันที่งานพัสดุรับ");
@@ -1301,11 +1305,11 @@ function jMethodChanged(){
 function buildJson(){
   const r=jRepair,hire=$("#jMethod").value==="hire",items=jPicked(),e=[];
   if(!items.length)e.push("เลือกรายการอย่างน้อย 1 รายการ");
-  const insp=$$(".jInspIn").map(i=>i.value.trim());
+  const insp=$$(".jInspIn").map(i=>staffName(i.value));
   if(insp.some(n=>!n))e.push("ระบุรายชื่อผู้ตรวจรับให้ครบก่อนทำไฟล์");
   insp.forEach(n=>{if(n&&!isStaff(n))e.push(`"${n}" ไม่ตรงกับรายชื่อบุคลากร`);});
   if(new Set(insp).size!==insp.length)e.push("รายชื่อผู้ตรวจรับซ้ำกัน");
-  const spec=$("#jSpec").value.trim();if(spec&&!isStaff(spec))e.push(`ผู้จัดทำ "${spec}" ไม่ตรงกับรายชื่อบุคลากร`);
+  const spec=staffName($("#jSpec").value);if(spec&&!isStaff(spec))e.push(`ผู้จัดทำ "${spec}" ไม่ตรงกับรายชื่อบุคลากร`);
   items.forEach(p=>{if(!p.unit)e.push(`รายการ "${p.name}" ยังไม่มีหน่วยนับ`);if(!num(p.price))e.push(`รายการ "${p.name}" ยังไม่มีราคา`);});
   if(e.length){$("#jErr").innerHTML=e.map(esc).join("<br>");$("#jErr").style.display="block";return null;}
   const now=new Date(),vName=$("#jVendor").value.trim(),v=S().vendors.find(x=>x.name===vName);
@@ -1433,7 +1437,7 @@ function renderVendors(){$("#vendorTable").innerHTML=`<thead><tr>${VF.map(f=>`<t
 function readVendors(){$$("#vendorTable [data-v]").forEach(i=>{S().vendors[+i.dataset.v][i.dataset.f]=i.value.trim();});}
 function saveSettings(){
   const s=S();
-  $$("[data-sg]").forEach(i=>{s.signers[i.dataset.sg][i.dataset.f]=i.value.trim();});
+  $$("[data-sg]").forEach(i=>{const v=i.value.trim();s.signers[i.dataset.sg][i.dataset.f]=i.dataset.f==="name"?staffName(v):v;});
   s.overdueDays=Math.max(1,num($("#sOver").value)||15);s.costPct=Math.max(1,num($("#sCostPct").value)||50);
   const lines=id=>$(id).value.split("\n").map(x=>x.trim()).filter(Boolean);
   s.units=lines("#sUnits");s.depts=lines("#sDepts");s.sections=lines("#sSections");s.buildings=lines("#sBuildings");
@@ -1531,6 +1535,7 @@ function init(){
     if(i.name==="doneDate"||i.name==="returnDate")liveStatus();
   });
   $("[name=receiveDate]").addEventListener("change",showLastNos);
+  document.addEventListener("change",e=>{const i=e.target;if(!i||i.tagName!=="INPUT"||i.getAttribute("list")!=="dlStaff"||!i.value)return;const c=staffName(i.value);if(c!==i.value){i.value=c;i.dispatchEvent(new Event("input",{bubbles:true}));}},true);
   $("#btnAddPart").onclick=()=>partRow();
   $("[name=itemType]").addEventListener("change",typeUi);
   $("[name=building]").addEventListener("input",floorOptions);
