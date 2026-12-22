@@ -51,6 +51,12 @@
   .banner.warn{background:var(--amber-bg);color:var(--amber);}
   .banner.danger{background:var(--red-bg);color:var(--red);}
   .banner b{font-weight:700;}
+  .banner .banner-act{margin-left:auto;flex:none;align-self:center;}
+  .bulk-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:8px 12px;border:1px dashed var(--border);border-radius:8px;font-size:13px;}
+  .bulk-panel{margin-top:10px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--accent-bg);font-size:13px;}
+  .bulk-panel ul{margin:6px 0 10px 18px;padding:0;max-height:260px;overflow:auto;}
+  .bulk-col{width:30px;text-align:center;}
+  body.viewer .bulk-bar, body.viewer .bulk-panel, body.viewer .bulk-col{display:none}
 
   .filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;}
   .filters .f-item{min-width:135px;}
@@ -208,6 +214,8 @@
   <div class="card" id="taskListCard">
     <h2><div class="left"><span class="dot"></span>รายการงาน</div></h2>
     <div class="filters" id="filters"></div>
+    <div id="bulkBar"></div>
+    <div id="bulkPanel"></div>
     <div style="margin-top:14px;overflow-x:auto;">
       <table id="taskTable"></table>
     </div>
@@ -885,7 +893,9 @@ function getFilteredTasks(){
       const ds = dueState(t);
       if(filters.due==='done' && !isFinalStatus(t.currentStatusId)) return false;
       if(filters.due==='inspected' && !inspectDateOf(t)) return false;
-      if(filters.due!=='done' && filters.due!=='inspected' && filters.due!==(ds||'') ) return false;
+      const dp = DUE_GROUPS[filters.due];
+      if(dp){ const x = dueInfo(t); if(x.state!==dp.state || x.phase!==dp.phase) return false; }
+      else if(filters.due!=='done' && filters.due!=='inspected' && filters.due!==(ds||'') ) return false;
     }
     return true;
   });
@@ -915,6 +925,7 @@ function renderFilters(){
       <option value="soon" ${filters.due==='soon'?'selected':''}>ใกล้ครบกำหนด</option>
       <option value="done" ${filters.due==='done'?'selected':''}>เสร็จสิ้นแล้ว</option>
       <option value="inspected" ${filters.due==='inspected'?'selected':''}>ตรวจรับแล้ว</option>
+      ${Object.keys(DUE_GROUPS).map(k=>`<option value="${k}" ${filters.due===k?'selected':''}>${DUE_GROUPS[k].short}</option>`).join('')}
     </select></div>
     <div class="f-item"><label>แท็ก</label><select onchange="filters.tag=this.value; renderAll()">
       <option value="">ทั้งหมด</option>${allTags.map(t=>`<option value="${t}" ${filters.tag===t?'selected':''}>${t}</option>`).join('')}</select></div>
@@ -944,17 +955,27 @@ function backupReminderHtml(){
 }
 function renderAlerts(){
   const el = document.getElementById('alertBanners');
-  const info = DATA.tasks.map(t=>({t, x:dueInfo(t)}));
-  const pick = (st,ph)=>info.filter(o=>o.x.state===st && o.x.phase===ph);
-  const names = arr=>arr.map(o=>escapeHtml(o.t.title)).join(', ');
-  const ob = pick('overdue','before'), oa = pick('overdue','after'), sb = pick('soon','before'), sa = pick('soon','after');
+  const info = DATA.tasks.map(t=>dueInfo(t));
   let html = '';
   html += backupReminderHtml();
-  if(ob.length) html += `<div class="banner danger"><span>⚠</span><div><b>เกินกำหนดส่ง (ก่อนตรวจรับ) ${ob.length} งาน</b> — ${names(ob)}</div></div>`;
-  if(oa.length) html += `<div class="banner danger"><span>⚠</span><div><b>ตรวจรับแล้วแต่ยังไม่ส่งเบิกจ่าย เกิน 5 วันทำการ ${oa.length} งาน</b> — ${oa.map(o=>escapeHtml(o.t.title)+' (เกิน '+o.x.days+' วันทำการ)').join(', ')}</div></div>`;
-  if(sb.length) html += `<div class="banner warn"><span>⏰</span><div><b>ใกล้ครบกำหนดส่งภายใน 5 วัน (ก่อนตรวจรับ) ${sb.length} งาน</b> — ${names(sb)}</div></div>`;
-  if(sa.length) html += `<div class="banner warn"><span>⏰</span><div><b>ต้องส่งเบิกจ่ายภายใน 5 วันทำการหลังตรวจรับ (เหลือ ≤ ${PAY_SOON_WORKDAYS} วันทำการ) ${sa.length} งาน</b> — ${sa.map(o=>escapeHtml(o.t.title)+' (ภายใน '+o.x.deadline+')').join(', ')}</div></div>`;
+  Object.keys(DUE_GROUPS).forEach(k=>{
+    const g = DUE_GROUPS[k], n = info.filter(x=>x.state===g.state && x.phase===g.phase).length;
+    if(n) html += `<div class="banner ${g.state==='overdue'?'danger':'warn'}"><span>${g.state==='overdue'?'⚠':'⏰'}</span><div><b>${g.title} ${n} งาน</b></div><button class="btn btn-ghost btn-sm banner-act" onclick="bannerFilter('${k}')">ดูรายการ</button></div>`;
+  });
   el.innerHTML = html;
+}
+
+// กลุ่มงานตามกำหนดส่ง (แบนเนอร์ + ตัวกรอง)
+const DUE_GROUPS = {
+  'overdue-before': {state:'overdue', phase:'before', title:'เกินกำหนดส่ง (ก่อนตรวจรับ)', short:'เกินกำหนด — ก่อนตรวจรับ'},
+  'overdue-after':  {state:'overdue', phase:'after',  title:'ตรวจรับแล้วแต่ยังไม่ส่งเบิกจ่าย เกิน 5 วันทำการ', short:'เกินกำหนด — เกิน 5 วันทำการหลังตรวจรับ'},
+  'soon-before':    {state:'soon', phase:'before', title:'ใกล้ครบกำหนดส่งภายใน 5 วัน (ก่อนตรวจรับ)', short:'ใกล้ครบกำหนด — ก่อนตรวจรับ'},
+  'soon-after':     {state:'soon', phase:'after',  title:'ต้องส่งเบิกจ่ายภายใน 5 วันทำการหลังตรวจรับ (เหลือ ≤ 2 วันทำการ)', short:'ใกล้ครบกำหนด — ส่งเบิกจ่ายหลังตรวจรับ'}
+};
+function bannerFilter(k){
+  filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:k, fiscalYear:'', q:'' };
+  renderAll();
+  document.getElementById('taskListCard').scrollIntoView({behavior:'smooth', block:'start'});
 }
 
 function renderStatGrid(){
@@ -998,6 +1019,8 @@ function statCardClick(kind){
 function renderTaskTable(){
   const el = document.getElementById('taskTable');
   const tasks = getFilteredTasks().sort((a,b)=>b.updatedAt-a.updatedAt);
+  renderBulkBar(tasks);
+  const canBulk = CLOUD.isAdmin();
   if(tasks.length===0){ el.innerHTML = `<tr><td class="empty">ไม่พบงานตามตัวกรองที่เลือก</td></tr>`; return; }
   const rows = tasks.map(t=>{
     const proj = projectById(t.projectId), user = userById(t.assigneeId), st = statusById(t.currentStatusId);
@@ -1005,7 +1028,8 @@ function renderTaskTable(){
     const rowClass = ds==='overdue' ? 'overdue' : ds==='soon' ? 'soon' : '';
     const dueTag = dueTagHtml(t);
     return `<tr class="${rowClass}">
-      <td><div class="title-cell">${t.title}</div><div class="docnum">${t.docNumber||'-'}</div></td>
+      ${canBulk?`<td class="bulk-col"><input type="checkbox" class="bulk-chk" data-id="${t.id}" ${BULK_SEL[t.id]?'checked':''} onchange="bulkToggle('${t.id}', this.checked)" title="เลือกงานนี้"></td>`:''}
+      <td><div class="title-cell">${escapeHtml(t.title)}</div><div class="docnum">${escapeHtml(t.docNumber||'-')}</div></td>
       <td>${proj?proj.name:'-'}</td>
       <td>${user?user.name:'-'}</td>
       <td><span class="badge ${priorityBadgeClass(t.priority)}">${t.priority}</span></td>
@@ -1022,7 +1046,139 @@ function renderTaskTable(){
       </td>
     </tr>`;
   }).join('');
-  el.innerHTML = `<thead><tr><th>เลขที่เอกสาร / ชื่องาน</th><th>โปรเจกต์</th><th>ผู้รับผิดชอบ</th><th>ความสำคัญ</th><th>สถานะ</th><th>กำหนดส่ง</th><th>ยอดเงิน</th><th></th></tr></thead><tbody>${rows}</tbody>`;
+  el.innerHTML = `<thead><tr>${canBulk?'<th class="bulk-col"></th>':''}<th>เลขที่เอกสาร / ชื่องาน</th><th>โปรเจกต์</th><th>ผู้รับผิดชอบ</th><th>ความสำคัญ</th><th>สถานะ</th><th>กำหนดส่ง</th><th>ยอดเงิน</th><th></th></tr></thead><tbody>${rows}</tbody>`;
+}
+
+/* ===== ปรับสถานะหลายงานพร้อมกัน (เฉพาะผู้มีสิทธิ์แก้ไข) =====
+   แก้เฉพาะ statusDates[สถานะที่เลือก] และ currentStatusId (+ updatedAt สำหรับรวมข้อมูลกรณีบันทึกพร้อมกัน และประวัติการเปลี่ยนสถานะ)
+   ไม่เขียนทับวันที่เดิม · ข้ามงานที่อยู่สถานะไกลกว่าแล้ว · ย้อนกลับครั้งล่าสุดได้จนกว่าจะปิดหน้า */
+let BULK_SEL = {};            // {taskId:true}
+let BULK_FORM = null;         // null | {statusId, date, step:'form'|'confirm', msg}
+let BULK_LAST = null;         // การปรับครั้งล่าสุด สำหรับย้อนกลับ
+function bulkSelectedIds(){ return Object.keys(BULK_SEL).filter(id=>BULK_SEL[id] && DATA.tasks.some(t=>t.id===id)); }
+function bulkToggle(id, on){ if(on) BULK_SEL[id]=true; else delete BULK_SEL[id]; renderBulkBar(getFilteredTasks()); }
+function bulkSelectFiltered(on){ getFilteredTasks().forEach(t=>{ if(on) BULK_SEL[t.id]=true; else delete BULK_SEL[t.id]; }); renderTaskTable(); }
+function bulkClear(){ BULK_SEL = {}; BULK_FORM = null; renderTaskTable(); }
+function renderBulkBar(visible){
+  const bar = document.getElementById('bulkBar'), panel = document.getElementById('bulkPanel');
+  if(!bar || !panel) return;
+  if(!CLOUD.isAdmin()){ bar.innerHTML=''; panel.innerHTML=''; return; }
+  const ids = bulkSelectedIds(), visIds = (visible||[]).map(t=>t.id);
+  const allVis = visIds.length>0 && visIds.every(id=>BULK_SEL[id]);
+  const hidden = ids.filter(id=>visIds.indexOf(id)<0).length;
+  bar.innerHTML = `<div class="bulk-bar">
+      <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input type="checkbox" id="bulkAll" ${allVis?'checked':''} ${visIds.length?'':'disabled'} onchange="bulkSelectFiltered(this.checked)"> เลือกทั้งหมดที่กรองอยู่ (${visIds.length} งาน)</label>
+      <b id="bulkCount">เลือกแล้ว ${ids.length} งาน</b>${hidden?`<span class="sub">(ในจำนวนนี้ ${hidden} งานไม่อยู่ในตัวกรองตอนนี้)</span>`:''}
+      <button class="btn btn-primary btn-sm" id="bulkOpenBtn" ${ids.length?'':'disabled'} onclick="bulkOpen()">ปรับสถานะงานที่เลือก</button>
+      ${ids.length?'<button class="btn btn-ghost btn-sm" onclick="bulkClear()">ล้างการเลือก</button>':''}
+      ${BULK_LAST?`<button class="btn btn-ghost btn-sm" id="bulkUndoBtn" style="color:var(--red);" onclick="bulkUndo()">ย้อนกลับการปรับครั้งล่าสุด (${BULK_LAST.items.length} งาน)</button>`:''}
+    </div>`;
+  renderBulkPanel();
+}
+function bulkOpen(){
+  if(!CLOUD.isAdmin()) return;
+  BULK_FORM = { statusId: dueRuleStatusIds().pay || '', date:'', step:'form', msg:'' };
+  renderBulkPanel();
+}
+function bulkClose(){ BULK_FORM = null; renderBulkPanel(); }
+// แผนการปรับ: งานที่จะปรับ และงานที่ข้าม (พร้อมเหตุผล)
+function bulkPlan(statusId, date){
+  const target = statusById(statusId), ok = [], skip = [];
+  bulkSelectedIds().forEach(id=>{
+    const t = DATA.tasks.find(x=>x.id===id), cur = statusById(t.currentStatusId), sd = t.statusDates || {};
+    if(sd[statusId]) skip.push({t, reason:'มีวันที่ของสถานะนี้อยู่แล้ว (' + sd[statusId] + ') — ไม่เขียนทับ'});
+    else if(cur && cur.id!==statusId && (cur.order > target.order || isFinalStatus(cur.id))) skip.push({t, reason:'อยู่สถานะที่ไกลกว่าแล้ว (' + cur.name + ')'});
+    else ok.push({t, from: cur ? cur.name : '-'});
+  });
+  return {ok, skip};
+}
+function bulkCheck(){
+  const sel = document.getElementById('bulkStatus'), di = document.getElementById('bulkDate');
+  BULK_FORM.statusId = sel.value; BULK_FORM.date = di.value; BULK_FORM.msg = '';
+  if(!statusById(BULK_FORM.statusId)) BULK_FORM.msg = 'กรุณาเลือกสถานะ';
+  else if(!/^\d{4}-\d{2}-\d{2}$/.test(BULK_FORM.date)) BULK_FORM.msg = 'กรุณากรอกวันที่';
+  else if(BULK_FORM.date > todayStr()) BULK_FORM.msg = 'วันที่ต้องไม่เป็นวันในอนาคต (วันนี้ ' + todayStr() + ')';
+  else { BULK_FORM.step = 'confirm'; BULK_FORM.planIds = bulkPlan(BULK_FORM.statusId, BULK_FORM.date).ok.map(o=>o.t.id).join(','); }
+  renderBulkPanel();
+}
+function renderBulkPanel(){
+  const el = document.getElementById('bulkPanel'); if(!el) return;
+  if(!BULK_FORM || !CLOUD.isAdmin()){ el.innerHTML=''; return; }
+  const F = BULK_FORM, st = sortedStatuses();
+  if(F.step==='form'){
+    el.innerHTML = `<div class="bulk-panel">
+      <b>ปรับสถานะงานที่เลือก (${bulkSelectedIds().length} งาน)</b>
+      <div class="grid form-grid" style="margin-top:8px;">
+        <div><label>สถานะใหม่</label><select id="bulkStatus">${st.map(s=>`<option value="${s.id}" ${s.id===F.statusId?'selected':''}>${escapeHtml(s.name)}</option>`).join('')}</select></div>
+        <div><label>วันที่ของสถานะนี้ (บังคับกรอก)</label><input type="date" id="bulkDate" max="${todayStr()}" value="${escapeHtml(F.date||'')}"></div>
+      </div>
+      <div id="bulkMsg" style="color:var(--red);min-height:1.3em;margin:6px 0;"></div>
+      <button class="btn btn-primary btn-sm" onclick="bulkCheck()">ตรวจสอบก่อนบันทึก</button>
+      <button class="btn btn-ghost btn-sm" onclick="bulkClose()">ยกเลิก</button></div>`;
+    document.getElementById('bulkMsg').textContent = F.msg || '';
+    return;
+  }
+  const plan = bulkPlan(F.statusId, F.date), target = statusById(F.statusId);
+  const li = arr => arr.map(()=>'<li></li>').join('');
+  el.innerHTML = `<div class="bulk-panel">
+      <b>สรุปก่อนบันทึก: ปรับเป็น "<span id="bulkTgt"></span>" วันที่ <span id="bulkDt"></span></b>
+      <div style="margin-top:6px;">จะปรับ <b>${plan.ok.length} งาน</b> (สถานะเดิม → ใหม่)</div><ul id="bulkOkList">${li(plan.ok)}</ul>
+      ${plan.skip.length?`<div style="color:var(--amber);">ข้าม <b>${plan.skip.length} งาน</b></div><ul id="bulkSkipList">${li(plan.skip)}</ul>`:''}
+      <div id="bulkMsg" style="color:var(--red);min-height:1.3em;margin:6px 0;"></div>
+      <button class="btn btn-primary btn-sm" id="bulkConfirmBtn" ${plan.ok.length?'':'disabled'} onclick="bulkApply()">ยืนยันบันทึก ${plan.ok.length} งาน</button>
+      <button class="btn btn-ghost btn-sm" onclick="BULK_FORM.step='form'; renderBulkPanel()">กลับไปแก้</button>
+      <button class="btn btn-ghost btn-sm" onclick="bulkClose()">ยกเลิก</button></div>`;
+  document.getElementById('bulkTgt').textContent = target.name;
+  document.getElementById('bulkDt').textContent = F.date;
+  const okLis = el.querySelectorAll('#bulkOkList li');
+  plan.ok.forEach((o,i)=>{ okLis[i].textContent = (o.t.docNumber ? o.t.docNumber + ' · ' : '') + o.t.title + ' : ' + o.from + ' → ' + target.name; });
+  const skLis = el.querySelectorAll('#bulkSkipList li');
+  plan.skip.forEach((o,i)=>{ skLis[i].textContent = (o.t.docNumber ? o.t.docNumber + ' · ' : '') + o.t.title + ' — ' + o.reason; });
+  document.getElementById('bulkMsg').textContent = F.msg || '';
+}
+async function bulkApply(){
+  if(!CLOUD.isAdmin()){ CLOUD.toast('บัญชีนี้ดูได้อย่างเดียว — ไม่บันทึกการแก้ไข'); return; }
+  const F = BULK_FORM; if(!F || F.step!=='confirm') return;
+  if(!(F.date && F.date <= todayStr())){ F.step='form'; F.msg='วันที่ต้องไม่เป็นวันในอนาคต'; renderBulkPanel(); return; }
+  const plan = bulkPlan(F.statusId, F.date);
+  if(plan.ok.map(o=>o.t.id).join(',') !== F.planIds){ F.msg = 'ข้อมูลงานเปลี่ยนระหว่างรอยืนยัน — กรุณาตรวจรายการด้านบนอีกครั้ง แล้วกดยืนยัน'; F.planIds = plan.ok.map(o=>o.t.id).join(','); renderBulkPanel(); return; }
+  const now = Date.now(), items = [], histIds = [];
+  plan.ok.forEach(o=>{
+    const t = o.t;
+    items.push({ id:t.id, prevStatusId:t.currentStatusId, prevDates:JSON.parse(JSON.stringify(t.statusDates||{})), prevUpdatedAt:t.updatedAt, setUpdatedAt:now });
+    if(!t.statusDates) t.statusDates = {};
+    t.statusDates[F.statusId] = F.date;
+    if(t.currentStatusId !== F.statusId){
+      const h = { id:uid('h'), taskId:t.id, fromStatusId:t.currentStatusId, toStatusId:F.statusId, changedBy:t.assigneeId, changedAt: now };
+      DATA.history.push(h); histIds.push(h.id);
+      t.currentStatusId = F.statusId;
+    }
+    t.updatedAt = now;
+  });
+  BULK_LAST = { items, histIds, statusId:F.statusId, date:F.date };
+  const skipped = plan.skip.length;
+  BULK_FORM = null; BULK_SEL = {};
+  await saveData();
+  renderAll();
+  CLOUD.toast('ปรับสถานะแล้ว ' + items.length + ' งาน' + (skipped ? ' · ข้าม ' + skipped + ' งาน' : '') + ' — กด "ย้อนกลับการปรับครั้งล่าสุด" ได้ถ้าผิด');
+}
+async function bulkUndo(){
+  if(!CLOUD.isAdmin() || !BULK_LAST) return;
+  if(!confirm('ย้อนกลับการปรับสถานะครั้งล่าสุด ' + BULK_LAST.items.length + ' งาน ให้กลับเป็นค่าเดิมหรือไม่?')) return;
+  let done = 0; const changed = [];
+  BULK_LAST.items.forEach(it=>{
+    const t = DATA.tasks.find(x=>x.id===it.id);
+    if(!t) return;
+    if(t.updatedAt !== it.setUpdatedAt){ changed.push(t.title); return; } // ถูกแก้ต่อหลังจากปรับ → ไม่ทับ
+    t.currentStatusId = it.prevStatusId; t.statusDates = it.prevDates; t.updatedAt = Date.now(); done++;
+  });
+  const hs = BULK_LAST.histIds;
+  DATA.history = DATA.history.filter(h=>{ if(hs.indexOf(h.id)<0) return true; const it = BULK_LAST.items.find(i=>i.id===h.taskId); const t = DATA.tasks.find(x=>x.id===h.taskId); return !(t && it && t.currentStatusId===it.prevStatusId); });
+  BULK_LAST = null;
+  await saveData();
+  renderAll();
+  if(changed.length) alert('ย้อนกลับแล้ว ' + done + ' งาน\nไม่ได้ย้อน ' + changed.length + ' งาน เพราะถูกแก้ต่อหลังการปรับ:\n- ' + changed.join('\n- '));
+  else CLOUD.toast('ย้อนกลับแล้ว ' + done + ' งาน');
 }
 
 function renderReportTabs(){
@@ -1124,7 +1280,7 @@ function renderHistory(){
   el.innerHTML = items.map(h=>{
     const task = DATA.tasks.find(t=>t.id===h.taskId), from = statusById(h.fromStatusId), to = statusById(h.toStatusId), who = userById(h.changedBy);
     const d = new Date(h.changedAt);
-    return `<div class="history-item"><div><strong>${task?task.title:'(ถูกลบแล้ว)'}</strong> — ${from?from.name:'-'} → ${to?to.name:'-'} โดย ${who?who.name:'-'}</div><div class="when">${d.toLocaleDateString('th-TH')}</div></div>`;
+    return `<div class="history-item"><div><strong>${task?escapeHtml(task.title):'(ถูกลบแล้ว)'}</strong> — ${from?from.name:'-'} → ${to?to.name:'-'} โดย ${who?who.name:'-'}</div><div class="when">${d.toLocaleDateString('th-TH')}</div></div>`;
   }).join('');
 }
 
