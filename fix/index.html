@@ -502,9 +502,9 @@ function stepsHTML(status, r) {
 }
 function find(id) { return REQS.find(function (x) { return x.id === id; }); }
 function whoCell(r) { return (r.requesterName ? esc(r.requesterName) : '<span class="mask">ปกปิด</span>') + (r.submittedBy ? ' <span class="hint" title="กรอกในระบบแทนผู้แจ้ง">(กรอกแทนโดย ' + esc(r.submittedBy) + ")</span>" : ""); }
-/* ---------- รายชื่อบุคลากร (ผู้ดูแลระบบ/ส่วนกลาง/ช่าง) สำหรับ "แจ้งแทน" และ "ผู้เขียนใบส่งซ่อม" ---------- */
+/* ---------- รายชื่อบุคลากร (ผู้ดูแลระบบ/ส่วนกลาง/ช่าง/พัสดุ) สำหรับ "แจ้งแทน" และ "ผู้เขียนใบส่งซ่อม" ---------- */
 var MEMBER_PICK = null, MEMBER_PICK_LOADING = false;
-function canPickMembers() { return isAdmin() || hasGroup("dispatcher") || hasGroup("technician"); }
+function canPickMembers() { return isAdmin() || hasGroup("dispatcher") || hasGroup("technician") || hasGroup("warehouse"); }
 async function loadMemberPick() {
   if (!canPickMembers() || MEMBER_PICK || MEMBER_PICK_LOADING) return; MEMBER_PICK_LOADING = true;
   try { MEMBER_PICK = await rpc("fix_member_pick"); } catch (e) { MEMBER_PICK = null; }
@@ -1561,7 +1561,7 @@ function technicianHTML() {
   var done = filt(function (r) { return ["tech_done", "warehouse_in_progress"].indexOf(r.status) >= 0 || (r.status === "completed" && r.completionPath); }).slice(0, 10);
   var row = function (r, label, onclick) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">' + causeLine(r) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + (can(r) ? '<button class="btn btn-primary btn-sm" onclick="' + onclick + '">' + label + "</button>" : "") + "</div>"); };
   var h = function (t, n) { return '<h3 style="margin-top:16px">' + t + " (" + n + ")</h3>"; }, none = '<div class="hint">ไม่มีงาน</div>';
-  return '<div class="card" style="margin-bottom:18px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><h2 style="margin:0">🔧 งานของช่าง</h2>' + (lockedToMe ? '<span class="lock-note">🔒 แสดงงานของคุณ</span>' : '<select class="inp" style="max-width:260px" onchange="IDENTITY=this.value;renderView()"><option value="">ดูทุกคน</option>' + (RESP.technicians || []).map(function (t) { return '<option value="' + attr(t.name) + '"' + (IDENTITY === t.name ? " selected" : "") + ">" + esc(t.name) + "</option>"; }).join("") + "</select>") + "</div>" + (!editable ? readonlyBanner("ช่าง") : "") +
+  return bfBtnHTML() + '<div class="card" style="margin-bottom:18px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><h2 style="margin:0">🔧 งานของช่าง</h2>' + (lockedToMe ? '<span class="lock-note">🔒 แสดงงานของคุณ</span>' : '<select class="inp" style="max-width:260px" onchange="IDENTITY=this.value;renderView()"><option value="">ดูทุกคน</option>' + (RESP.technicians || []).map(function (t) { return '<option value="' + attr(t.name) + '"' + (IDENTITY === t.name ? " selected" : "") + ">" + esc(t.name) + "</option>"; }).join("") + "</select>") + "</div>" + (!editable ? readonlyBanner("ช่าง") : "") +
     h("มอบหมายแล้ว รอใบส่งซ่อม — ตรวจสอบเบื้องต้นได้", pre.length) + '<p class="hint">ยังออกเลขช่างไม่ได้จนกว่าใบส่งซ่อมจากผู้เขียนจะมาถึง • ถ้าผู้เขียนใช้ระบบไม่สะดวก ช่างกด "บันทึกส่งซ่อมแทนผู้เขียน" เมื่อได้รับใบส่งซ่อมแล้ว (ระบบบันทึกชื่อผู้กดไว้ในประวัติ)</p>' + (pre.length === 0 ? none : pre.map(function (r) { return rowBox('<div><div class="req-title">' + esc(r.requestNo) + " · " + esc(r.itemName) + '</div><div class="req-sub">' + causeLine(r) + (r.preCheckDate ? " · ตรวจสอบเบื้องต้นแล้ว " + fmtDateTime(r.preCheckDate) : "") + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + detailBtn(r.id) + (can(r) && !r.preCheckDate ? "<button class=\"btn btn-ghost btn-sm\" onclick=\"techPrecheck('" + r.id + "')\">บันทึกว่าตรวจสอบเบื้องต้นแล้ว</button>" : "") + printFormBtn(r) + (can(r) ? "<button class=\"btn btn-primary btn-sm\" onclick=\"openModal('writerSend','" + r.id + "','บันทึกวันที่ส่งซ่อม (แทนผู้เขียนใบส่งซ่อม)')\">บันทึกส่งซ่อมแทนผู้เขียน</button>" : "") + "</div>"); }).join("")) +
     h("รอรับใบส่งซ่อม — รับพร้อมออกเลขช่าง", toRecv.length) + (toRecv.length === 0 ? none : toRecv.map(function (r) { return row(r, "รับใบส่งซ่อม + ออกเลข", "openModal('techReceive','" + r.id + "','รับใบส่งซ่อม — กรอกเลขช่าง',{numberLabel:'เลขช่าง (กรอกเอง)',numberPlaceholder:'เช่น ชซ-2569-0001'})"); }).join("")) +
     h("รอตรวจสอบ", recv.length) + (recv.length === 0 ? none : recv.map(function (r) { return row(r, "ตรวจสอบแล้ว", "openModal('techInspect','" + r.id + "','บันทึกว่าตรวจสอบแล้ว')"); }).join("")) +
@@ -1585,7 +1585,9 @@ function warehouseHTML() {
    ใช้ได้เฉพาะผู้ดูแลระบบ / ส่วนกลาง (dispatcher) / เจ้าหน้าที่พัสดุ (warehouse) — ฐานข้อมูลตรวจสิทธิ์ซ้ำ
    ไม่ส่งอีเมลแจ้งใคร · ข้อความจากผู้ใช้/ฐานข้อมูลแสดงด้วย textContent หรือ esc() เท่านั้น */
 var BF = null, BF_MEMBERS = null, BF_MAT_MAX = 8;
-function canBackfill() { return isAdmin() || hasGroup("dispatcher") || hasGroup("warehouse"); }
+function canBackfill() { return isAdmin() || hasGroup("dispatcher") || hasGroup("warehouse") || hasGroup("technician"); }
+function bfCanWh() { return canAct("warehouse"); } // fix_wh_start จำกัดเฉพาะพัสดุ (และผู้ดูแลระบบ)
+const BF_WH_QUEUE = "ใบจะไปรอที่พัสดุ พัสดุจะออกเลขตามคิว";
 function bfBtnHTML() { return canBackfill() ? '<div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="btn btn-ghost btn-sm" onclick="openBackfill()">📄 ลงใบซ่อมจากเอกสาร (ย้อนหลัง)</button></div>' : ""; }
 function bfByText(r) { return "ลงระบบโดย " + (r.backfilledBy || "-") + " เมื่อ " + fmtDateTime(r.backfilledAt); }
 function bfChip(r) { return r && r.backfilled ? ' <span class="badge" style="background:#fef3c7;color:#92400e;border-color:#fcd34d" title="' + attr(bfByText(r)) + '">📄 ลงจากเอกสาร</span>' : ""; }
@@ -1596,7 +1598,7 @@ function bfEl(tag, cls, text) { var n = document.createElement(tag); if (cls) n.
 function bfErr(e) {
   var m = String((e && e.message) || e || "");
   if (/[\u0E00-\u0E7F]/.test(m)) return m.replace(/^.*?invalid:\s*/, "");          // ฐานข้อมูลส่งข้อความไทยมาเอง
-  if (/not allowed|permission|denied|forbidden/i.test(m)) return "ไม่มีสิทธิ์ลงใบซ่อมย้อนหลัง (เฉพาะผู้ดูแลระบบ ส่วนกลาง และเจ้าหน้าที่พัสดุ)";
+  if (/not allowed|permission|denied|forbidden/i.test(m)) return "ไม่มีสิทธิ์ลงใบซ่อมย้อนหลัง (เฉพาะผู้ดูแลระบบ ส่วนกลาง ช่าง และเจ้าหน้าที่พัสดุ)";
   if (/fiscal|fy\b/i.test(m)) return "วันที่แจ้งต้องอยู่ในปีงบประมาณปัจจุบัน (ตั้งแต่ 1 ต.ค.) และไม่เกินวันนี้";
   if (/material/i.test(m)) return "รายการวัสดุไม่ถูกต้อง: กรณีเบิกวัสดุในคลัง/จัดซื้อวัสดุ ต้องมีอย่างน้อย 1 รายการ (ไม่เกิน 8) และกรอกชื่อกับจำนวนให้ครบ";
   if (/reason/i.test(m)) return "กรุณาเลือกวิธีดำเนินการ";
@@ -1635,9 +1637,10 @@ async function openBackfill() {
     '<label class="field"><span class="lab">เลขอ้างอิงของช่าง (เลขช่าง)<span class="req"> *</span></span><input type="text" id="bfOrderNo" class="inp" maxlength="60" placeholder="เช่น ชซ-2570-0001"></label>' +
     '<label class="field"><span class="lab">วิธีดำเนินการ<span class="req"> *</span></span><select id="bfReason" class="inp"><option value="">-- เลือก --</option>' + opts(WAREHOUSE_REASONS) + "</select></label>" +
     '<div id="bfMatWrap" style="display:none;margin-bottom:12px"></div>' +
+    (!bfCanWh() ? '<div class="card" id="bfWhQueue" style="padding:10px;margin-bottom:12px;background:#f8fafc"><b>📒 พัสดุรับเรื่อง</b><div class="hint" style="margin-top:2px">' + esc(BF_WH_QUEUE) + "</div></div>" :
     '<div class="card" style="padding:10px;margin-bottom:12px;background:#f8fafc"><b>📒 พัสดุรับเรื่อง (ถ้าเอกสารมีแล้ว)</b><p class="hint" style="margin:2px 0 8px">กรอกวันที่พัสดุรับเรื่อง = ระบบรับเรื่องให้ต่อทันทีหลังบันทึก · <b>เว้นวันที่ว่าง = ยังไม่รับเรื่อง</b> (ไปกดรับเรื่องภายหลังได้)</p>' +
     '<div class="grid grid-2b" style="gap:10px"><label class="field"><span class="lab">เลขรับพัสดุ</span><input type="text" id="bfWhNo" class="inp" maxlength="60" placeholder="เช่น 073/70"></label>' +
-    '<label class="field"><span class="lab">วันที่พัสดุรับเรื่อง</span><input type="date" id="bfWhDate" class="inp" min="' + fy + '" max="' + today + '"></label></div><div id="bfWhHint" class="hint">⏳ กำลังดูเลขพัสดุล่าสุด...</div></div>' +
+    '<label class="field"><span class="lab">วันที่พัสดุรับเรื่อง</span><input type="date" id="bfWhDate" class="inp" min="' + fy + '" max="' + today + '"></label></div><div id="bfWhHint" class="hint">⏳ กำลังดูเลขพัสดุล่าสุด...</div></div>') +
     '<div id="bfMsg" class="msg" role="alert"></div><button type="button" class="btn btn-primary btn-block" id="bfNext">ตรวจสอบก่อนบันทึก</button></div>' +
     '<div id="bfSum" style="display:none"></div><div id="bfDone" style="display:none"></div></div></div></div>';
   var dirty = function () { return ["bfReq", "bfPhone", "bfItem", "bfCause", "bfRoom", "bfArea", "bfAsset", "bfReqDate", "bfTechDate", "bfOrderNo", "bfReason", "bfWhDate"].some(function (id) { return $(id) && $(id).value; }) || BF.techs.length > 0; };
@@ -1647,8 +1650,8 @@ async function openBackfill() {
   $("bfReqDate").onchange = function () { $("bfTechDate").min = this.value || fy; };
   $("bfReqQ").oninput = bfReqFill;
   $("bfNext").onclick = bfReview;
-  $("bfWhNo").oninput = bfWhCheck;
-  loadAssets(); bfWhLoad();
+  if ($("bfWhNo")) $("bfWhNo").oninput = bfWhCheck;
+  loadAssets(); if (bfCanWh()) bfWhLoad();
   if (!BF_MEMBERS) { try { BF_MEMBERS = await rpc("fix_member_pick"); } catch (e) { BF_MEMBERS = null; if ($("bfReqInfo")) { $("bfReqInfo").textContent = "โหลดรายชื่อไม่สำเร็จ: " + bfErr(e) + " (ปิดแล้วเปิดใหม่)"; $("bfReqInfo").style.color = "#b91c1c"; } if ($("bfTechs")) $("bfTechs").textContent = ""; return; } }
   if (!$("bfReq")) return;
   bfReqFill(); bfTechRender();
@@ -1722,7 +1725,7 @@ function bfCollect(now) {
     else if (!p.materials.length) errs.push("กรณี" + reason + " ต้องมีรายการวัสดุอย่างน้อย 1 รายการ");
     else if (p.materials.length > BF_MAT_MAX) errs.push("รายการวัสดุได้ไม่เกิน " + BF_MAT_MAX + " รายการ");
   }
-  var wh = null, whDate = v("bfWhDate"), whNo = v("bfWhNo");
+  var wh = null, whDate = bfCanWh() ? v("bfWhDate") : "", whNo = v("bfWhNo");
   if (whDate) {
     if (!whNo) errs.push("กรอกเลขรับพัสดุ (หรือเว้นวันที่พัสดุรับเรื่องว่าง ถ้ายังไม่รับเรื่อง)");
     if (whDate > today) errs.push("วันที่พัสดุรับเรื่องอยู่ในอนาคต"); else if (p.techDate && whDate < p.techDate) errs.push("วันที่พัสดุรับเรื่องต้องไม่ก่อนวันที่ช่างลงความเห็น"); else if (p.requestDate && whDate < p.requestDate) errs.push("วันที่พัสดุรับเรื่องต้องไม่ก่อนวันที่แจ้ง");
@@ -1740,7 +1743,7 @@ function bfReview() {
     ["สถานที่", [[p.locationBuilding, "อาคาร"], [p.locationFloor, "ชั้น"], [p.locationRoom, "ห้อง"], [p.locationArea, ""]].filter(function (x) { return x[0]; }).map(function (x) { return x[1] && x[0].indexOf(x[1]) !== 0 ? x[1] + " " + x[0] : x[0]; }).join(" ")], ["เลขครุภัณฑ์", p.assetNo || "-"],
     ["วันที่แจ้งตามเอกสาร", fmtDate(p.requestDate)], ["วันที่ช่างลงความเห็น", fmtDate(p.techDate)], ["ช่าง", p.techEmails.map(name).join(", ")], ["เลขอ้างอิงของช่าง", p.repairOrderNo], ["วิธีดำเนินการ", p.reason]];
   if (p.materials.length) rows.push(["รายการวัสดุ", p.materials.map(function (m, i) { return (i + 1) + ". " + m.name + " " + m.qty; }).join(" / ")]);
-  rows.push(["พัสดุรับเรื่อง", wh ? "รับเรื่องต่อทันที · เลขรับพัสดุ " + wh.no + " · วันที่ " + fmtDate(wh.date) : "ยังไม่รับเรื่อง (ไม่ได้กรอกวันที่พัสดุรับเรื่อง)"]);
+  rows.push(["พัสดุรับเรื่อง", !bfCanWh() ? BF_WH_QUEUE : wh ? "รับเรื่องต่อทันที · เลขรับพัสดุ " + wh.no + " · วันที่ " + fmtDate(wh.date) : "ยังไม่รับเรื่อง (ไม่ได้กรอกวันที่พัสดุรับเรื่อง)"]);
   var s = $("bfSum"); s.textContent = "";
   s.appendChild(bfEl("h3", null, "ตรวจสอบข้อมูลก่อนบันทึก"));
   var warn = bfEl("div", "msg", "📭 ระบบจะไม่ส่งอีเมลแจ้งใคร (ผู้แจ้ง ช่าง และผู้เกี่ยวข้องจะไม่ได้รับอีเมล) · ใบนี้จะแสดงป้าย \"ลงจากเอกสาร\" และบันทึกชื่อผู้ลงระบบ"); warn.style.margin = "8px 0 12px"; s.appendChild(warn);
