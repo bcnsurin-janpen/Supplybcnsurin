@@ -400,7 +400,8 @@ let settingsTagsSearch = '';
 let editingTaskId = null;
 
 function uid(p){ return p + '_' + Math.random().toString(36).slice(2,9); }
-function todayStr(){ return new Date().toISOString().slice(0,10); }
+// วันนี้ตามเวลาประเทศไทย (Asia/Bangkok = UTC+7 ไม่มีเวลาออมแสง) ไม่ขึ้นกับเขตเวลาของเครื่อง
+function todayStr(){ return new Date(Date.now() + 7*3600000).toISOString().slice(0,10); }
 function daysBetween(a,b){ return Math.round((new Date(b) - new Date(a)) / 86400000); }
 function fmtMoney(n){ return (Number(n)||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function fiscalYear(dateStr){
