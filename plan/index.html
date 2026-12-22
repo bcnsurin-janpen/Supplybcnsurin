@@ -1902,7 +1902,7 @@ document.addEventListener('change',e=>{
 /* ================= equipment / land & construction plan (สตง. form) ================= */
 function eqInit(){
   if(!S.eq||!Array.isArray(S.eq.items)){S.eq=SEED&&SEED.eq?JSON.parse(JSON.stringify(SEED.eq)):{items:[],byFy:{}}}
-  S.eq.byFy=S.eq.byFy||{};
+  S.eq.byFy=S.eq.byFy||{};S.eq.rounds=Array.isArray(S.eq.rounds)?S.eq.rounds:[];
   S.eq.items.forEach(i=>{i.res=i.res||{method:'',annDate:'',signDate:'',dlvDate:'',paidBudget:null,paidOff:null,onPlan:'auto',note:''}});
 }
 function eqFy(fy=FY){const prev=S.eq.byFy[fy-1];S.eq.byFy[fy]=S.eq.byFy[fy]||{maker:JSON.parse(JSON.stringify(prev?prev.maker:{name:'',pos:'นักวิชาการพัสดุ',role:'เจ้าหน้าที่'})),checker:JSON.parse(JSON.stringify(prev?prev.checker:{name:'',pos:''}))};return S.eq.byFy[fy]}
@@ -1925,6 +1925,7 @@ function eqPaid(i){ // actual paid: manual value, else from linked plan item led
   return {pb,po,fromLedger:!!i.itemId&&(i.res.paidBudget===null||i.res.paidBudget===undefined||i.res.paidBudget==='')};
 }
 function eqOnPlan(i){
+  if(i.cancelled)return null;
   if(i.res.onPlan==='yes')return true;if(i.res.onPlan==='no')return false;
   if(!i.res.dlvDate)return null;
   const p=eqPaid(i);const okTime=!i.dlvMonth||i.res.dlvDate.slice(0,7)<=i.dlvMonth;const okMoney=(p.pb+p.po)<=num(i.budget)+num(i.offBudget)+0.001;
@@ -1932,28 +1933,87 @@ function eqOnPlan(i){
 }
 function eqWarn(i){const w=[];if(!i.name)w.push('ไม่มีชื่อรายการ');if(!(num(i.budget)>0)&&!(num(i.offBudget)>0))w.push('ไม่มีงบประมาณ');if(!i.method)w.push('ยังไม่ระบุวิธี (เฉพาะเจาะจง/ประกวดราคา)');if(!i.annMonth||!i.signMonth||!i.dlvMonth)w.push('ยังกำหนดเดือนในแผนปฏิบัติการไม่ครบ');if(num(i.budget)>500000&&i.method==='เฉพาะเจาะจง')w.push('วงเงินเกิน 500,000 บาท ตรวจสอบวิธีการอีกครั้ง');return w}
 
-function vEq(){
-  const its=eqItems();const f=eqFy();
-  const tb=sum(its,i=>num(i.budget)),to=sum(its,i=>num(i.offBudget));const paid=its.map(eqPaid);
-  return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">แผนครุภัณฑ์ ที่ดินและสิ่งก่อสร้าง ปีงบประมาณ ${FY}</h2>
-   <button class="btn" data-act="pullProj" data-t="eq">ดึงจากโครงการ</button><button class="btn pri" data-eact="new">+ เพิ่มรายการ</button></div>
-  <p class="small muted">ใช้แบบรายงานแผนปฏิบัติการจัดซื้อจัดจ้าง และแบบรายงานผลการปฏิบัติตามแผน (แบบ สตง.) · รายการที่เชื่อมกับแผนปฏิบัติการ จะดึงยอดเบิกจ่ายจากหน้า "ตัดยอดการใช้งบ" ให้เอง</p>
-  <div class="card">${its.length?`<div style="overflow-x:auto"><table class="t"><tr><th>ที่</th><th>งาน/โครงการ</th><th>รายการ</th><th>จำนวน</th><th>ลักษณะ / วิธี</th><th>ประกาศ · ลงนาม · ส่งมอบ (แผน)</th><th class="n">งบประมาณ</th><th class="n">เบิกจ่ายจริง</th><th>ผล</th><th></th></tr>
-   ${its.map((i,k)=>{const w=eqWarn(i);const p=paid[k];const op=eqOnPlan(i);return `<tr><td>${i.seq||k+1}</td><td class="small">${esc(i.projectName)}</td><td><span class="link" data-eact="edit" data-id="${i.id}">${esc(i.name)}</span>${i.itemId?' <span class="tag s-ok">เชื่อมแผน</span>':''}${w.length?`<div class="small" style="color:var(--warn)">${w.map(esc).join(' · ')}</div>`:''}${eqGroupWarnHTML(i)}</td>
-    <td class="small">${i.qty??''} ${esc(i.unit)}</td><td class="small">${i.nature==='cont'?'ผูกพันปีต่อไป':'เสร็จในปี'} · จัด${esc(i.kind)}<br>${esc(i.method||'–')} · spec ${esc(i.spec||'–')}</td>
+/* ===== รอบแผนครุภัณฑ์ (ครั้งที่) =====
+   S.eq.rounds=[{id,fy,no,date,itemIds,snapshot}] · item.eqRound = id ของรอบ (ว่าง = รอเข้าแผน) */
+const EQ_CHG_F=[['name','รายการ'],['qty','จำนวน'],['unit','หน่วยนับ'],['budget','งบประมาณ'],['offBudget','เงินนอกงบ'],['annMonth','ประกาศ (เดือน)'],['signMonth','ลงนาม (เดือน)'],['dlvMonth','ส่งมอบ (เดือน)'],['method','วิธี'],['kind','จัดซื้อ/จัดจ้าง']];
+function eqRounds(fy){fy=fy||FY;return S.eq.rounds.filter(function(r){return r.fy===fy}).sort(function(a,b){return a.no-b.no})}
+function eqRoundOf(i){return i&&i.eqRound?S.eq.rounds.find(function(r){return r.id===i.eqRound})||null:null}
+function eqRoundItems(r){return eqItems(r.fy).filter(function(i){return i.eqRound===r.id})}
+function eqPending(){return eqItems().filter(function(i){return !eqRoundOf(i)})}
+// ขอบเขตแบบรายงาน: UI.eqRep = id ของรอบ หรือ 'all' (ทุกรายการในปีงบ แบบเดิม)
+function eqRepRound(){const rs=eqRounds();if(UI.eqRep==='all')return null;const r=rs.find(function(x){return x.id===UI.eqRep});return r||(rs.length?rs[rs.length-1]:null)}
+function eqRepItems(){const r=eqRepRound();return r?eqRoundItems(r):eqItems()}
+function eqRepTag(){const r=eqRepRound();return r?' (ครั้งที่ '+r.no+')':''}
+function eqNo(i,k){return eqRepRound()?k+1:(i.seq||k+1)}
+function eqLive(its){return its.filter(function(i){return !i.cancelled})}
+function eqChgTxt(i){return (i.eqChanges||[]).map(function(c){return 'เปลี่ยนแปลงตาม '+c.reason+' ('+thDate(c.date)+')'}).join('; ')}
+function eqNoteP(i){return [i.note,eqChgTxt(i)].filter(Boolean).join('; ')}
+function eqNoteR(i){return [i.cancelled?'ยกเลิก'+(i.cancelReason?': '+i.cancelReason:'')+(i.cancelDate?' ('+thDate(i.cancelDate)+')':''):'',i.res.note,eqChgTxt(i)].filter(Boolean).join('; ')}
+function eqV(f,v){return ['qty','budget','offBudget'].indexOf(f)>=0?(eqBlank(v)?null:num(v)):String(v===null||v===undefined?'':v)}
+function eqDiff(a,b){const before={},after={};let n=0;EQ_CHG_F.forEach(function(F){const f=F[0];if(eqV(f,a[f])!==eqV(f,b[f])){before[f]=a[f]===undefined?null:a[f];after[f]=b[f]===undefined?null:b[f];n++}});return n?{before:before,after:after}:null}
+function eqFv(f,v){if(eqBlank(v))return '–';if(f==='budget'||f==='offBudget')return money(v);if(/Month$/.test(f))return thMonth(v);return String(v)}
+function eqRowHTML(i,no,sel){const w=i.cancelled?[]:eqWarn(i);const p=eqPaid(i);const op=eqOnPlan(i);const nc=(i.eqChanges||[]).length;
+  return `<tr${i.cancelled?' style="opacity:.6"':''}>${sel?`<td><input type="checkbox" data-eqsel="${esc(i.id)}" ${UI.eqSel&&UI.eqSel[i.id]?'checked':''} ${i.cancelled?'disabled':''}></td>`:''}<td>${no}</td><td class="small">${esc(i.projectName)}</td><td><span class="link" data-eact="edit" data-id="${i.id}">${esc(i.name)}</span>${i.itemId?' <span class="tag s-ok">เชื่อมแผน</span>':''}${i.cancelled?' <span class="tag s-cancel">ยกเลิก</span>':''}${nc?` <span class="tag s-new link" data-eact="hist" data-id="${esc(i.id)}" title="ดูประวัติการเปลี่ยนแปลง">เปลี่ยนแปลง ${nc} ครั้ง</span>`:''}${w.length?`<div class="small" style="color:var(--warn)">${w.map(esc).join(' · ')}</div>`:''}${eqGroupWarnHTML(i)}</td>
+    <td class="small">${i.qty===null||i.qty===undefined?'':i.qty} ${esc(i.unit)}</td><td class="small">${i.nature==='cont'?'ผูกพันปีต่อไป':'เสร็จในปี'} · จัด${esc(i.kind)}<br>${esc(i.method||'–')} · spec ${esc(i.spec||'–')}</td>
     <td class="small">${thMonth(i.annMonth,1)} · ${thMonth(i.signMonth,1)} · ${thMonth(i.dlvMonth,1)}</td>
     <td class="n">${money(num(i.budget)+num(i.offBudget))}<div class="small muted">${mil(i.budget)}${num(i.offBudget)?' + นอกงบ '+mil(i.offBudget):''} ล้านบาท</div></td>
     <td class="n">${p.pb+p.po?money(p.pb+p.po):''}${p.fromLedger&&p.pb+p.po?'<div class="small muted">จากตัดยอด</div>':''}</td>
-    <td>${op===null?'<span class="tag s-new">ยังไม่ส่งมอบ</span>':op?'<span class="tag s-signed">ตามแผน</span>':'<span class="tag s-cancel">ไม่ตามแผน</span>'}</td>
-    <td>${i.splitOf?`<button class="btn sm" data-eact="merge" data-id="${i.id}" title="รวมรายการย่อยกลับเป็นรายการเดียว">รวมกลับ</button> `:''}<button class="btn sm danger" data-eact="del" data-id="${i.id}">✕</button></td></tr>`}).join('')}
-   <tr class="sum"><td></td><td colspan="5">รวม ${its.length} รายการ</td><td class="n">${money(tb+to)}</td><td class="n">${money(sum(paid,p=>p.pb+p.po))}</td><td colspan="2"></td></tr></table></div>`:'<div class="empty">ยังไม่มีรายการ กด "ดึงรายการจากแผนปฏิบัติการ" หรือ "+ เพิ่มรายการ"</div>'}</div>
+    <td>${i.cancelled?'<span class="tag s-cancel">ยกเลิก</span>':op===null?'<span class="tag s-new">ยังไม่ส่งมอบ</span>':op?'<span class="tag s-signed">ตามแผน</span>':'<span class="tag s-cancel">ไม่ตามแผน</span>'}</td>
+    <td>${i.splitOf?`<button class="btn sm" data-eact="merge" data-id="${i.id}" title="รวมรายการย่อยกลับเป็นรายการเดียว">รวมกลับ</button> `:''}${i.cancelled&&eqRoundOf(i)?'':`<button class="btn sm danger" data-eact="del" data-id="${i.id}">✕</button>`}</td></tr>`}
+function eqTable(its,sel,numFn){const live=eqLive(its);const paid=live.map(eqPaid);
+  return `<div style="overflow-x:auto"><table class="t"><tr>${sel?`<th><input type="checkbox" id="eqSelAll" title="เลือกทั้งหมด" ${its.length&&its.filter(function(i){return !i.cancelled}).every(function(i){return UI.eqSel&&UI.eqSel[i.id]})?'checked':''}></th>`:''}<th>ที่</th><th>งาน/โครงการ</th><th>รายการ</th><th>จำนวน</th><th>ลักษณะ / วิธี</th><th>ประกาศ · ลงนาม · ส่งมอบ (แผน)</th><th class="n">งบประมาณ</th><th class="n">เบิกจ่ายจริง</th><th>ผล</th><th></th></tr>
+   ${its.map(function(i,k){return eqRowHTML(i,numFn(i,k),sel)}).join('')}
+   <tr class="sum">${sel?'<td></td>':''}<td></td><td colspan="5">รวม ${live.length} รายการ${its.length>live.length?' (ไม่รวมที่ยกเลิก '+(its.length-live.length)+')':''}</td><td class="n">${money(sum(live,function(i){return num(i.budget)+num(i.offBudget)}))}</td><td class="n">${money(sum(paid,function(p){return p.pb+p.po}))}</td><td colspan="2"></td></tr></table></div>`}
+function eqSelIds(){const pend=eqPending();return pend.filter(function(i){return !i.cancelled&&UI.eqSel&&UI.eqSel[i.id]}).map(function(i){return i.id})}
+function eqSelSync(){const n=eqSelIds().length,b=document.getElementById('eqMkRound');if(b){b.disabled=!n;b.textContent='สร้างแผนครุภัณฑ์ ครั้งที่ '+(eqRounds().length+1)+' (เลือก '+n+' รายการ)'}}
+function eqRoundOpen(){const ids=eqSelIds();if(!ids.length){toast('ยังไม่ได้เลือกรายการ');return}
+  const its=eqPending().filter(function(i){return ids.indexOf(i.id)>=0}),no=eqRounds().length+1;MD={type:'eqround',ids:ids};
+  const M=document.getElementById('modal');
+  M.innerHTML='<div class="modal-back"><div class="modal narrow"><div class="mh"><h3>สร้างแผนครุภัณฑ์ ครั้งที่ '+no+' · ปีงบ '+FY+'</h3><button class="btn sm" data-act="close">ปิด</button></div><div class="mb">'+
+    '<p>จำนวน <b>'+its.length+'</b> รายการ · งบรวม <b>'+money(sum(its,function(i){return num(i.budget)}))+'</b> บาท'+(sum(its,function(i){return num(i.offBudget)})?' · เงินนอกงบ <b>'+money(sum(its,function(i){return num(i.offBudget)}))+'</b> บาท':'')+'</p>'+
+    '<ol id="rdList">'+its.map(function(){return '<li></li>'}).join('')+'</ol><p class="small muted">ลำดับที่ในแบบรายงานครั้งนี้เริ่ม 1 ใหม่ ตามลำดับในตาราง · ระบบเก็บสำเนารายการตอนเข้าแผนไว้</p></div>'+
+    '<div class="mf"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-eact="roundDo">ยืนยันสร้างแผน ครั้งที่ '+no+'</button></div></div></div>';
+  const li=M.querySelectorAll('#rdList li');its.forEach(function(i,k){li[k].textContent=i.name+' · '+money(num(i.budget))+' บาท'})}
+function eqRoundDo(){if(!MD||MD.type!=='eqround')return;const ids=MD.ids;const its=eqPending().filter(function(i){return ids.indexOf(i.id)>=0&&!i.cancelled});if(!its.length){closeModal();return}
+  const r={id:uid('er'),fy:FY,no:eqRounds().length+1,date:todayISO(),itemIds:its.map(function(i){return i.id}),snapshot:JSON.parse(JSON.stringify(its))};
+  S.eq.rounds.push(r);its.forEach(function(i){i.eqRound=r.id;if(UI.eqSel)delete UI.eqSel[i.id]});UI.eqRep=r.id;
+  save();closeModal();render();toast('สร้างแผนครุภัณฑ์ ครั้งที่ '+r.no+' แล้ว ('+its.length+' รายการ)')}
+function eqRoundDel(id){const rs=eqRounds(),r=rs.find(function(x){return x.id===id});if(!r)return;
+  if(r!==rs[rs.length-1]){alert('ลบได้เฉพาะครั้งล่าสุด (ครั้งที่ '+rs[rs.length-1].no+')');return}
+  const its=eqRoundItems(r),nc=its.filter(function(i){return i.cancelled}).length;
+  if(!confirm('ลบแผนครุภัณฑ์ ครั้งที่ '+r.no+'?\n\nรายการ '+its.length+' รายการจะกลับไป "รอเข้าแผน"\nข้อมูลรายการ ผลการดำเนินการ และประวัติการเปลี่ยนแปลงยังอยู่ครบ'+(nc?'\nรายการที่ยกเลิกไว้ '+nc+' รายการ ยังคงสถานะยกเลิก':'')))return;
+  its.forEach(function(i){i.eqRound=''});S.eq.rounds=S.eq.rounds.filter(function(x){return x!==r});if(UI.eqRep===r.id)UI.eqRep='';
+  save();render();toast('ลบครั้งที่ '+r.no+' แล้ว รายการกลับไปรอเข้าแผน')}
+function eqHistOpen(id){const i=S.eq.items.find(function(x){return x.id===id});if(!i)return;const M=document.getElementById('modal');MD={type:'eqhist'};
+  M.innerHTML='<div class="modal-back"><div class="modal narrow"><div class="mh"><h3>ประวัติการเปลี่ยนแปลง</h3><button class="btn sm" data-act="close">ปิด</button></div><div class="mb"><p><b id="hsName"></b></p><div id="hsList"></div></div><div class="mf"><button class="btn" data-act="close">ปิด</button></div></div></div>';
+  document.getElementById('hsName').textContent=i.name;const L=document.getElementById('hsList');
+  (i.eqChanges||[]).forEach(function(c,k){const d=document.createElement('div');d.className='card';d.style.margin='8px 0';
+    const h=document.createElement('div');h.style.fontWeight='600';h.textContent=(k+1)+'. '+thDate(c.date)+' — '+c.reason;d.appendChild(h);
+    EQ_CHG_F.forEach(function(F){if(!(F[0] in c.after))return;const r=document.createElement('div');r.className='small';r.textContent=F[1]+': '+eqFv(F[0],c.before[F[0]])+' → '+eqFv(F[0],c.after[F[0]]);d.appendChild(r)});L.appendChild(d)})}
+document.addEventListener('change',function(e){const t=e.target;
+  if(t.dataset&&t.dataset.eqsel){UI.eqSel=UI.eqSel||{};if(t.checked)UI.eqSel[t.dataset.eqsel]=true;else delete UI.eqSel[t.dataset.eqsel];const a=document.getElementById('eqSelAll');if(a)a.checked=eqPending().filter(function(i){return !i.cancelled}).every(function(i){return UI.eqSel[i.id]});eqSelSync()}
+  else if(t.id==='eqSelAll'){UI.eqSel=UI.eqSel||{};eqPending().forEach(function(i){if(i.cancelled)return;if(t.checked)UI.eqSel[i.id]=true;else delete UI.eqSel[i.id]});document.querySelectorAll('[data-eqsel]').forEach(function(c){if(!c.disabled)c.checked=t.checked});eqSelSync()}
+  else if(t.id==='eqRep'){UI.eqRep=t.value;render()}});
+function eqSections(){const pend=eqPending(),rs=eqRounds();UI.eqSel=UI.eqSel||{};const n=eqSelIds().length;
+  return `<div class="card"><div class="row"><h3 class="grow" style="margin:0">รอเข้าแผน (${pend.length})</h3><button class="btn pri" id="eqMkRound" data-eact="round" ${n?'':'disabled'}>สร้างแผนครุภัณฑ์ ครั้งที่ ${rs.length+1} (เลือก ${n} รายการ)</button></div>
+   ${!rs.length&&pend.length?'<p class="small" style="color:var(--info)">รายการที่มีอยู่เดิมทั้งหมดอยู่ใน "รอเข้าแผน" (ระบบไม่สร้างครั้งที่ให้อัตโนมัติ) — ติ๊กเลือกเฉพาะรายการที่พร้อม แล้วกด "สร้างแผนครุภัณฑ์ ครั้งที่ 1"</p>':'<p class="small muted">ติ๊กเลือกเฉพาะรายการที่พร้อมเข้าแผน แล้วกดสร้างแผนครั้งถัดไป · แยกรายการ/รวมกลับ ทำได้เฉพาะรายการที่รอเข้าแผน</p>'}
+   ${pend.length?eqTable(pend,true,function(i,k){return i.seq||k+1}):'<div class="empty">ไม่มีรายการรอเข้าแผน</div>'}</div>
+  <div class="card"><h3 style="margin-top:0">เข้าแผนแล้ว (${rs.length} ครั้ง)</h3>${rs.length?rs.map(function(r,k){const its=eqRoundItems(r),last=k===rs.length-1;
+    return `<div class="row" style="margin-top:12px"><h3 class="grow" style="margin:0">ครั้งที่ ${r.no} <span class="small muted">· ${thDate(r.date)} · ${its.length} รายการ</span></h3>${last?`<button class="btn sm danger" data-eact="roundDel" data-id="${esc(r.id)}">ลบครั้งที่ ${r.no}</button>`:''}</div>${eqTable(its,false,function(i,k){return k+1})}`}).join(''):'<div class="empty">ยังไม่มี</div>'}</div>`}
+function vEq(){
+  const its=eqItems();const f=eqFy();const rep=eqRepItems(),rr=eqRepRound(),rs=eqRounds();
+  return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">แผนครุภัณฑ์ ที่ดินและสิ่งก่อสร้าง ปีงบประมาณ ${FY}</h2>
+   <button class="btn" data-act="pullProj" data-t="eq">ดึงจากโครงการ</button><button class="btn pri" data-eact="new">+ เพิ่มรายการ</button></div>
+  <p class="small muted">ใช้แบบรายงานแผนปฏิบัติการจัดซื้อจัดจ้าง และแบบรายงานผลการปฏิบัติตามแผน (แบบ สตง.) · รายการที่เชื่อมกับแผนปฏิบัติการ จะดึงยอดเบิกจ่ายจากหน้า "ตัดยอดการใช้งบ" ให้เอง</p>
+  ${its.length?eqSections():'<div class="card"><div class="empty">ยังไม่มีรายการ กด "ดึงรายการจากแผนปฏิบัติการ" หรือ "+ เพิ่มรายการ"</div></div>'}
   <div class="card"><h3 style="margin-top:0">ผู้ลงนามในแบบรายงาน</h3><div class="grid2">
    <div class="field"><label>ผู้จัดทำ (แบบแผน) ชื่อ</label><input type="text" data-ef="maker.name" value="${esc(f.maker.name)}" list="staffList" data-posto='[data-ef="maker.pos"]'></div>
    <div class="field"><label>ตำแหน่ง</label><input type="text" data-ef="maker.pos" value="${esc(f.maker.pos)}"></div>
    <div class="field"><label>ผู้ตรวจสอบ (แบบรายงานผล) ชื่อ</label><input type="text" data-ef="checker.name" value="${esc(f.checker.name)}" list="staffList" data-posto='[data-ef="checker.pos"]'></div>
    <div class="field"><label>ตำแหน่ง</label><input type="text" data-ef="checker.pos" value="${esc(f.checker.pos)}"></div>
   </div><p class="small muted">ผู้รับผิดชอบ = ผู้อำนวยการ ตามหน้าตั้งค่า (${esc(S.settings.director.name)})</p>
-  <div class="row"><button class="btn" data-eact="prPlan" ${its.length?'':'disabled'}>พิมพ์แบบรายงานแผน</button><button class="btn" data-eact="docPlan" ${its.length?'':'disabled'}>แบบรายงานแผน Word</button><button class="btn" data-eact="prRes" ${its.length?'':'disabled'}>พิมพ์แบบรายงานผล</button><button class="btn" data-eact="docRes" ${its.length?'':'disabled'}>แบบรายงานผล Word</button><button class="btn" data-eact="xls" ${its.length?'':'disabled'}>ส่งออก Excel</button></div></div>`;
+  <div class="row" style="margin-bottom:8px"><label class="small" for="eqRep">แบบรายงานของ</label><select id="eqRep">${rs.map(function(r){return `<option value="${esc(r.id)}" ${rr===r?'selected':''}>ครั้งที่ ${r.no} (${eqRoundItems(r).length} รายการ)</option>`}).join('')}<option value="all" ${rr?'':'selected'}>ทุกรายการในปีงบ ${FY}</option></select></div>
+  <div class="row"><button class="btn" data-eact="prPlan" ${rep.length?'':'disabled'}>พิมพ์แบบรายงานแผน</button><button class="btn" data-eact="docPlan" ${rep.length?'':'disabled'}>แบบรายงานแผน Word</button><button class="btn" data-eact="prRes" ${rep.length?'':'disabled'}>พิมพ์แบบรายงานผล</button><button class="btn" data-eact="docRes" ${rep.length?'':'disabled'}>แบบรายงานผล Word</button><button class="btn" data-eact="xls" ${rep.length?'':'disabled'}>ส่งออก Excel</button></div></div>`;
 }
 function eqNew(){return {id:uid('eq'),fy:FY,seq:Math.max(0,...eqItems().map(x=>x.seq||0))+1,projectName:'',name:'',qty:1,unit:'',nature:'done',kind:'ซื้อ',method:'เฉพาะเจาะจง',spec:'ไม่มี',annMonth:'',signMonth:'',dlvMonth:'',budget:null,offBudget:null,note:'',itemId:'',res:{method:'',annDate:'',signDate:'',dlvDate:'',paidBudget:null,paidOff:null,onPlan:'auto',note:''}}}
 function eqPlanItemOpts(sel){
@@ -2004,6 +2064,7 @@ function eqGroupWarnHTML(i){const g=eqGroupInfo(i);if(!g)return '';
 function eqSplitGuess(name){const m=String(name||'').match(/(\d+)\s*รายการ/);const n=m?parseInt(m[1],10):2;return n>=2&&n<=50?n:2}
 function eqSplitOpen(id){
   const o=S.eq.items.find(function(x){return x.id===id});if(!o)return;
+  const r=eqRoundOf(o);if(r){alert('รายการนี้อยู่ในแผนครุภัณฑ์ ครั้งที่ '+r.no+' แล้ว แยกรายการไม่ได้\nต้องลบครั้งที่ '+r.no+' ก่อน (ลบได้เฉพาะครั้งล่าสุด) รายการจะกลับไป "รอเข้าแผน" แล้วจึงแยกได้');return}
   const n=eqSplitGuess(o.name),rows=[];for(let k=0;k<n;k++)rows.push({name:'',qty:'1',unit:o.unit||'',budget:'',offBudget:''});
   MD={type:'eqsplit',id:id,rows:rows,step:'edit',ack:false};eqSplitRender();
 }
@@ -2067,6 +2128,7 @@ function eqSplitDo(){
 function eqMergeOpen(id){
   const a=S.eq.items.find(function(x){return x.id===id});if(!a||!a.splitOf)return;
   const g=eqItems(a.fy).filter(function(x){return x.splitOf===a.splitOf});
+  const gr=g.map(eqRoundOf).filter(Boolean);if(gr.length){alert('รายการย่อยอยู่ในแผนครุภัณฑ์ ครั้งที่ '+gr[0].no+' แล้ว รวมกลับไม่ได้\nต้องลบครั้งที่ '+gr[0].no+' ก่อน (ลบได้เฉพาะครั้งล่าสุด)');return}
   const tb=r2(sum(g,function(x){return num(x.budget)})),to=r2(sum(g,function(x){return num(x.offBudget)}));
   MD={type:'eqmerge',splitOf:a.splitOf,fy:a.fy};
   const M=document.getElementById('modal');
@@ -2160,32 +2222,32 @@ function eqPullDo(){
 function eqHead(title){return `<div class="ptitle">${title}</div><div class="ptitle">หน่วยงาน ${esc(S.settings.org)} กรม สถาบันพระบรมราชชนก จังหวัด สุรินทร์ กระทรวง สาธารณสุข</div>`}
 const CK='/';
 function eqPlanHTML(){
-  const its=eqItems();const s=S.settings,f=eqFy();
+  const its=eqRepItems(),live=eqLive(its);const s=S.settings,f=eqFy();
   const thead=`<thead><tr><th rowspan="2" style="width:3%">ลำดับที่</th><th style="width:13%">แผนงาน</th><th colspan="2">ค่าครุภัณฑ์ที่ดินและสิ่งก่อสร้าง</th><th colspan="2">ลักษณะงาน (/)</th><th colspan="4">วิธีการ (/)</th><th colspan="2">ออกแบบหรือกำหนดคุณลักษณะเฉพาะแล้ว</th><th colspan="3">แผนปฏิบัติการ</th><th colspan="2">แผนการจ่ายเงิน</th><th rowspan="2">หมายเหตุ</th></tr>
    <tr><th>งาน/<br>โครงการ</th><th style="width:15%">รายการ</th><th>จำนวน<br>(หน่วยนับ)</th><th>งานต่อเนื่องที่ผูกพันงบประมาณปีต่อไป</th><th>งานที่เสร็จภายในปี ${FY}</th><th>จัดซื้อ</th><th>จัดจ้าง</th><th>เฉพาะเจาะจง</th><th>ประกวดราคา</th><th>มี<br>(/)</th><th>ไม่มี<br>(/)</th><th>ประกาศจัดซื้อจัดจ้าง<br>(เดือน/ปี)</th><th>คาดว่าจะลงนามในสัญญา<br>(เดือน/ปี)</th><th>คาดว่าจะมีการส่งมอบ ปี ${FY}<br>(เดือน/ปี)</th><th>งบประมาณที่ได้รับอนุมัติในปี ${FY}<br>(ล้านบาท)</th><th>เงินนอกงบประมาณหรือเงินสมทบ<br>(ล้านบาท)</th></tr></thead>`;
   const m=(c)=>`<td class="c">${c?CK:''}</td>`;
-  const rows=its.map((i,k)=>`<tr><td class="c">${i.seq||k+1}</td><td>${esc(i.projectName)}</td><td>${esc(i.name)}</td><td class="c">${i.qty??''} ${esc(i.unit)}</td>${m(i.nature==='cont')}${m(i.nature==='done')}${m(i.kind==='ซื้อ')}${m(i.kind==='จ้าง')}${m(i.method==='เฉพาะเจาะจง')}${m(i.method==='ประกวดราคา')}${m(i.spec==='มี')}${m(i.spec==='ไม่มี')}<td class="c">${thMonth(i.annMonth)}</td><td class="c">${thMonth(i.signMonth)}</td><td class="c">${thMonth(i.dlvMonth)}</td><td class="c">${mil(i.budget)}</td><td class="c">${mil(i.offBudget)}</td><td>${esc(i.note)}</td></tr>`).join('');
-  return `<style>#print table.eq{font-size:11pt}#print table.eq thead{display:table-header-group}#print table.eq tr{page-break-inside:avoid}</style>`+eqHead(`แบบรายงานแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ พ.ศ. ${FY}`)+`<table class="eq pt" style="margin-top:6px">${thead}<tbody>${rows}<tr><td></td><td colspan="14" class="c"><b>รวม ${its.length} รายการ</b></td><td class="c"><b>${mil(sum(its,i=>num(i.budget)))}</b></td><td class="c"><b>${sum(its,i=>num(i.offBudget))?mil(sum(its,i=>num(i.offBudget))):""}</b></td><td></td></tr></tbody></table>
+  const rows=its.map((i,k)=>`<tr><td class="c">${eqNo(i,k)}</td><td>${esc(i.projectName)}</td><td>${esc(i.name)}</td><td class="c">${i.qty??''} ${esc(i.unit)}</td>${m(i.nature==='cont')}${m(i.nature==='done')}${m(i.kind==='ซื้อ')}${m(i.kind==='จ้าง')}${m(i.method==='เฉพาะเจาะจง')}${m(i.method==='ประกวดราคา')}${m(i.spec==='มี')}${m(i.spec==='ไม่มี')}<td class="c">${thMonth(i.annMonth)}</td><td class="c">${thMonth(i.signMonth)}</td><td class="c">${thMonth(i.dlvMonth)}</td><td class="c">${mil(i.budget)}</td><td class="c">${mil(i.offBudget)}</td><td>${esc(eqNoteP(i))}</td></tr>`).join('');
+  return `<style>#print table.eq{font-size:11pt}#print table.eq thead{display:table-header-group}#print table.eq tr{page-break-inside:avoid}</style>`+eqHead(`แบบรายงานแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ พ.ศ. ${FY}${eqRepTag()}`)+`<table class="eq pt" style="margin-top:6px">${thead}<tbody>${rows}<tr><td></td><td colspan="14" class="c"><b>รวม ${live.length} รายการ</b></td><td class="c"><b>${mil(sum(live,i=>num(i.budget)))}</b></td><td class="c"><b>${sum(live,i=>num(i.offBudget))?mil(sum(live,i=>num(i.offBudget))):""}</b></td><td></td></tr></tbody></table>
   <div style="display:grid;grid-template-columns:1fr 1fr;margin-top:30px;page-break-inside:avoid"><div style="text-align:center">ลายมือชื่อ...................................................ผู้จัดทำ<br>(${nm(f.maker.name)})<br>${esc(f.maker.pos)}<br>${esc(f.maker.role||'เจ้าหน้าที่')}</div><div style="text-align:center">ลายมือชื่อ...................................................ผู้รับผิดชอบ<br>(${nm(s.director.name)})<br>${esc(s.director.pos)}<br>${esc(s.director.pos2)}</div></div>`;
 }
 function eqResHTML(){
-  const its=eqItems();const s=S.settings,f=eqFy();
+  const its=eqRepItems();const s=S.settings,f=eqFy();
   const thead=`<thead><tr><th rowspan="2">ลำดับที่</th><th>แผนงาน</th><th colspan="2">หมวดค่าครุภัณฑ์ ที่ดินและสิ่งก่อสร้าง</th><th colspan="4">ผลการดำเนินการ</th><th colspan="2">การเบิก-จ่าย</th><th rowspan="2">เป็นไปตามแผน<br>(/)</th><th rowspan="2">ไม่เป็นไปตามแผน<br>(/)</th><th rowspan="2">หมายเหตุ</th></tr>
    <tr><th>งาน/<br>โครงการ</th><th>รายการ</th><th>จำนวน<br>(หน่วยนับ)</th><th>จัดหาโดยใช้วิธี</th><th>ประกาศประมูลราคา/<br>ประกวดราคา<br>(วันเดือนปี)</th><th>ลงนามในสัญญา<br>(วันเดือนปี)</th><th>การส่งมอบ<br>(วันเดือนปี)</th><th>เงินงบประมาณ<br>(ล้านบาท)</th><th>เงินนอกงบประมาณหรือเงินสมทบ<br>(ล้านบาท)</th></tr>
    <tr>${['๑','๒','๓','๔','๕','๖','๗','๘','๙','๑๐','๑๑','๑๒','๑๓'].map(x=>`<th>(${x})</th>`).join('')}</tr></thead>`;
-  const rows=its.map((i,k)=>{const p=eqPaid(i);const op=eqOnPlan(i);return `<tr><td class="c">${i.seq||k+1}</td><td>${esc(i.projectName)}</td><td>${esc(i.name)}</td><td class="c">${i.qty??''} ${esc(i.unit)}</td><td class="c">${esc(i.res.method||(i.method==='ประกวดราคา'?'ประกวดราคาอิเล็กทรอนิกส์ (e-bidding)':i.method))}</td><td class="c">${thDate(i.res.annDate,true)}</td><td class="c">${thDate(i.res.signDate,true)}</td><td class="c">${thDate(i.res.dlvDate,true)}</td><td class="c">${p.pb?mil(p.pb):''}</td><td class="c">${p.po?mil(p.po):''}</td><td class="c">${op===true?CK:''}</td><td class="c">${op===false?CK:''}</td><td>${esc(i.res.note)}</td></tr>`}).join('');
-  return `<style>#print table.eq{font-size:11pt}#print table.eq thead{display:table-header-group}#print table.eq tr{page-break-inside:avoid}</style>`+eqHead(`แบบรายงานผลการปฏิบัติตามแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ ${FY}`)+`<table class="eq pt" style="margin-top:6px">${thead}<tbody>${rows}</tbody></table>
+  const rows=its.map((i,k)=>{const p=eqPaid(i);const op=eqOnPlan(i);return `<tr><td class="c">${eqNo(i,k)}</td><td>${esc(i.projectName)}</td><td>${esc(i.name)}</td><td class="c">${i.qty??''} ${esc(i.unit)}</td><td class="c">${esc(i.res.method||(i.method==='ประกวดราคา'?'ประกวดราคาอิเล็กทรอนิกส์ (e-bidding)':i.method))}</td><td class="c">${thDate(i.res.annDate,true)}</td><td class="c">${thDate(i.res.signDate,true)}</td><td class="c">${thDate(i.res.dlvDate,true)}</td><td class="c">${p.pb?mil(p.pb):''}</td><td class="c">${p.po?mil(p.po):''}</td><td class="c">${op===true?CK:''}</td><td class="c">${op===false?CK:''}</td><td>${esc(eqNoteR(i))}</td></tr>`}).join('');
+  return `<style>#print table.eq{font-size:11pt}#print table.eq thead{display:table-header-group}#print table.eq tr{page-break-inside:avoid}</style>`+eqHead(`แบบรายงานผลการปฏิบัติตามแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ ${FY}${eqRepTag()}`)+`<table class="eq pt" style="margin-top:6px">${thead}<tbody>${rows}</tbody></table>
   <div style="display:grid;grid-template-columns:1fr 1fr;margin-top:30px;page-break-inside:avoid"><div style="text-align:center">ลายมือชื่อ...................................................ผู้ตรวจสอบ<br>(${f.checker.name?nm(f.checker.name):'.......................................................'})<br>ตำแหน่ง ${esc(f.checker.pos||'.......................................')}</div><div style="text-align:center">ลายมือชื่อ...................................................ผู้รับผิดชอบ<br>(${nm(s.director.name)})<br>${esc(s.director.pos)}<br>${esc(s.director.pos2)}</div></div>`;
 }
 function eqXlsx(){
-  const its=eqItems();const C=b=>b?'/':'';
-  const plan={name:'แผนครุภัณฑ์',title:['แบบรายงานแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ พ.ศ. '+FY,'หน่วยงาน '+S.settings.org+' กรม สถาบันพระบรมราชชนก จังหวัด สุรินทร์ กระทรวง สาธารณสุข'],
+  const its=eqRepItems();const C=b=>b?'/':'';
+  const plan={name:'แผนครุภัณฑ์',title:['แบบรายงานแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ พ.ศ. '+FY+eqRepTag(),'หน่วยงาน '+S.settings.org+' กรม สถาบันพระบรมราชชนก จังหวัด สุรินทร์ กระทรวง สาธารณสุข'],
     head:['ลำดับที่','งาน/โครงการ','รายการ','จำนวน (หน่วยนับ)','งานต่อเนื่องที่ผูกพันงบประมาณปีต่อไป','งานที่เสร็จภายในปี '+FY,'จัดซื้อ','จัดจ้าง','เฉพาะเจาะจง','ประกวดราคา','ออกแบบ/กำหนดคุณลักษณะแล้ว มี','ไม่มี','ประกาศจัดซื้อจัดจ้าง (เดือน/ปี)','คาดว่าจะลงนามในสัญญา (เดือน/ปี)','คาดว่าจะมีการส่งมอบ (เดือน/ปี)','งบประมาณที่ได้รับอนุมัติ (ล้านบาท)','เงินนอกงบประมาณหรือเงินสมทบ (ล้านบาท)','หมายเหตุ'],
-    rows:its.map((i,k)=>[i.seq||k+1,i.projectName,i.name,`${i.qty??''} ${i.unit}`,C(i.nature==='cont'),C(i.nature==='done'),C(i.kind==='ซื้อ'),C(i.kind==='จ้าง'),C(i.method==='เฉพาะเจาะจง'),C(i.method==='ประกวดราคา'),C(i.spec==='มี'),C(i.spec==='ไม่มี'),thMonth(i.annMonth),thMonth(i.signMonth),thMonth(i.dlvMonth),i.budget?mil(i.budget):'',i.offBudget?mil(i.offBudget):'',i.note])};
-  const res={name:'ผลตามแผนครุภัณฑ์',title:['แบบรายงานผลการปฏิบัติตามแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ '+FY,'หน่วยงาน '+S.settings.org+' กรม สถาบันพระบรมราชชนก จังหวัด สุรินทร์ กระทรวง สาธารณสุข'],
+    rows:its.map((i,k)=>[eqNo(i,k),i.projectName,i.name,`${i.qty??''} ${i.unit}`,C(i.nature==='cont'),C(i.nature==='done'),C(i.kind==='ซื้อ'),C(i.kind==='จ้าง'),C(i.method==='เฉพาะเจาะจง'),C(i.method==='ประกวดราคา'),C(i.spec==='มี'),C(i.spec==='ไม่มี'),thMonth(i.annMonth),thMonth(i.signMonth),thMonth(i.dlvMonth),i.budget?mil(i.budget):'',i.offBudget?mil(i.offBudget):'',eqNoteP(i)])};
+  const res={name:'ผลตามแผนครุภัณฑ์',title:['แบบรายงานผลการปฏิบัติตามแผนปฏิบัติการจัดซื้อจัดจ้าง ปีงบประมาณ '+FY+eqRepTag(),'หน่วยงาน '+S.settings.org+' กรม สถาบันพระบรมราชชนก จังหวัด สุรินทร์ กระทรวง สาธารณสุข'],
     head:['ลำดับที่','งาน/โครงการ','รายการ','จำนวน (หน่วยนับ)','จัดหาโดยใช้วิธี','ประกาศประมูลราคา/ประกวดราคา (วันเดือนปี)','ลงนามในสัญญา (วันเดือนปี)','การส่งมอบ (วันเดือนปี)','เงินงบประมาณ (ล้านบาท)','เงินนอกงบประมาณหรือเงินสมทบ (ล้านบาท)','เป็นไปตามแผน','ไม่เป็นไปตามแผน','หมายเหตุ'],
-    rows:its.map((i,k)=>{const p=eqPaid(i);const op=eqOnPlan(i);return [i.seq||k+1,i.projectName,i.name,`${i.qty??''} ${i.unit}`,i.res.method||(i.method==='ประกวดราคา'?'ประกวดราคาอิเล็กทรอนิกส์ (e-bidding)':i.method),thDate(i.res.annDate,true),thDate(i.res.signDate,true),thDate(i.res.dlvDate,true),p.pb?mil(p.pb):'',p.po?mil(p.po):'',C(op===true),C(op===false),i.res.note]})};
-  dl(makeXlsx([plan,res]),`แผนครุภัณฑ์ที่ดินและสิ่งก่อสร้าง_${FY}.xlsx`);
+    rows:its.map((i,k)=>{const p=eqPaid(i);const op=eqOnPlan(i);return [eqNo(i,k),i.projectName,i.name,`${i.qty??''} ${i.unit}`,i.res.method||(i.method==='ประกวดราคา'?'ประกวดราคาอิเล็กทรอนิกส์ (e-bidding)':i.method),thDate(i.res.annDate,true),thDate(i.res.signDate,true),thDate(i.res.dlvDate,true),p.pb?mil(p.pb):'',p.po?mil(p.po):'',C(op===true),C(op===false),eqNoteR(i)]})};
+  dl(makeXlsx([plan,res]),`แผนครุภัณฑ์ที่ดินและสิ่งก่อสร้าง_${FY}${eqRepRound()?"_ครั้งที่"+eqRepRound().no:""}.xlsx`);
 }
 
 document.addEventListener('click',e=>{
@@ -2193,8 +2255,14 @@ document.addEventListener('click',e=>{
   const A={
     new:()=>eqEdit(eqNew()),
     edit:()=>eqEdit(S.eq.items.find(x=>x.id===id)),
-    del:()=>{if(!confirm('ลบรายการนี้?'))return;S.eq.items=S.eq.items.filter(x=>x.id!==id);save();render()},
-    save:()=>{eqReadModal();const x=MD.x;if(!x.name.trim()){toast('ใส่ชื่อรายการ');return}const k=S.eq.items.findIndex(i=>i.id===x.id);if(k>=0)S.eq.items[k]=x;else S.eq.items.push(x);save();closeModal();render();toast('บันทึกแล้ว')},
+    del:()=>{const it=S.eq.items.find(x=>x.id===id);const r=eqRoundOf(it);
+      if(r){const why=prompt('รายการนี้อยู่ในแผนครุภัณฑ์ ครั้งที่ '+r.no+' แล้ว จะไม่ลบทิ้ง แต่บันทึกเป็น "ยกเลิก" และแสดงในแบบรายงานผล\n\nระบุเหตุผลการยกเลิก:');if(why===null)return;if(!why.trim()){toast('กรุณาระบุเหตุผล');return}
+        it.cancelled=true;it.cancelReason=why.trim();it.cancelDate=todayISO();save();render();toast('ยกเลิกรายการแล้ว');return}
+      if(!confirm('ลบรายการนี้?'))return;S.eq.items=S.eq.items.filter(x=>x.id!==id);save();render()},
+    save:()=>{eqReadModal();const x=MD.x;if(!x.name.trim()){toast('ใส่ชื่อรายการ');return}
+      const old0=S.eq.items.find(i=>i.id===x.id),rd=eqRoundOf(old0);
+      if(rd){const ch=eqDiff(old0,x);if(ch){const why=prompt('รายการนี้อยู่ในแผนครุภัณฑ์ ครั้งที่ '+rd.no+' แล้ว การแก้ไขจะเก็บเป็นประวัติการเปลี่ยนแปลง\nที่แก้: '+EQ_CHG_F.filter(F=>F[0] in ch.after).map(F=>F[1]).join(', ')+'\n\nระบุเหตุผล / อ้างอิงการเปลี่ยนแปลง (เช่น บันทึกที่ ... ลงวันที่ ...):');if(why===null)return;if(!why.trim()){toast('กรุณาระบุเหตุผล');return}
+        x.eqChanges=(old0.eqChanges||[]).slice();x.eqChanges.push({date:todayISO(),reason:why.trim(),before:ch.before,after:ch.after})}}const k=S.eq.items.findIndex(i=>i.id===x.id);if(k>=0)S.eq.items[k]=x;else S.eq.items.push(x);save();closeModal();render();toast('บันทึกแล้ว')},
     pull:()=>eqPull(),pullDo:()=>eqPullDo(),
     split:()=>eqSplitOpen(id),
     spAdd:()=>{eqSplitRead();MD.rows.push({name:'',qty:'1',unit:MD.rows.length?MD.rows[MD.rows.length-1].unit:'',budget:'',offBudget:''});eqSplitRender()},
@@ -2202,7 +2270,8 @@ document.addEventListener('click',e=>{
     spCheck:()=>eqSplitCheck(),spBack:()=>{MD.step='edit';eqSplitRender()},spDo:()=>eqSplitDo(),
     merge:()=>eqMergeOpen(id),mergeDo:()=>eqMergeDo(),
     prPlan:()=>doPrint(eqPlanHTML(),true),prRes:()=>doPrint(eqResHTML(),true),xls:()=>eqXlsx(),
-    docPlan:()=>downloadDocHTML(eqPlanHTML(),`แบบรายงานแผนครุภัณฑ์_${FY}.doc`,true),docRes:()=>downloadDocHTML(eqResHTML(),`แบบรายงานผลแผนครุภัณฑ์_${FY}.doc`,true),
+    docPlan:()=>downloadDocHTML(eqPlanHTML(),`แบบรายงานแผนครุภัณฑ์_${FY}${eqRepRound()?'_ครั้งที่'+eqRepRound().no:''}.doc`,true),docRes:()=>downloadDocHTML(eqResHTML(),`แบบรายงานผลแผนครุภัณฑ์_${FY}${eqRepRound()?'_ครั้งที่'+eqRepRound().no:''}.doc`,true),
+    round:()=>eqRoundOpen(),roundDo:()=>eqRoundDo(),roundDel:()=>eqRoundDel(id),hist:()=>eqHistOpen(id),
   };
   if(A[a]){e.preventDefault();A[a]()}
 });
