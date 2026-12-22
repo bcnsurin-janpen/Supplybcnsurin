@@ -199,6 +199,38 @@ button.lnk.guest{display:block;width:100%;margin-top:14px;color:var(--slate-500)
 /* ====== ระบบแจ้งซ่อมออนไลน์ (/fix/) — หน้าเว็บ ไม่มีข้อมูลบุคคลฝังอยู่ในไฟล์ ข้อมูลทั้งหมดมาจากฐานข้อมูลหลังเข้าสู่ระบบ ====== */
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const DEF_PW = "123456789";
+/* ---------- เข้าสู่ระบบด้วย Google (เฉพาะบัญชีวิทยาลัย · ปิดสมัครใหม่ที่ Supabase · ฐานข้อมูลตรวจสมาชิกซ้ำ) ---------- */
+const G_DOMAIN = "bcnsurin.ac.th", G_REDIRECT = "https://supplybcnsurin.vercel.app/fix/", G_FLAG = "fixOAuthGoogle";
+const G_NO_MEMBER = "ยังไม่มีสิทธิ์ใช้ระบบ ติดต่องานพัสดุ";
+function gFlag(on) { try { if (on) sessionStorage.setItem(G_FLAG, "1"); else sessionStorage.removeItem(G_FLAG); } catch (e) {} }
+function gFlagged() { try { return sessionStorage.getItem(G_FLAG) === "1"; } catch (e) { return false; } }
+/* เซสชันนี้เข้าด้วย Google หรือไม่: ธงในแท็บนี้ หรือ amr ใน access token เป็น oauth */
+async function viaGoogle(user) {
+  if (gFlagged()) return true;
+  if (user && user.app_metadata && user.app_metadata.provider === "google") return true;
+  try {
+    var s = await sb.auth.getSession(), t = s && s.data && s.data.session && s.data.session.access_token; if (!t) return false;
+    var b = t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"); while (b.length % 4) b += "=";
+    var amr = JSON.parse(atob(b)).amr || []; return amr.some(function (a) { return a && a.method === "oauth"; });
+  } catch (e) { return false; }
+}
+/* อ่าน error ที่ Supabase ส่งกลับมาทาง URL หลังกลับจาก Google · "" = ไม่มี */
+function gUrlError() {
+  var q, h; try { q = new URLSearchParams(location.search); h = new URLSearchParams(String(location.hash || "").replace(/^#/, "")); } catch (e) { return ""; }
+  var get = function (k) { return q.get(k) || h.get(k) || ""; }, err = get("error"), code = get("error_code"), d = get("error_description");
+  if (!err && !d) return "";
+  var signup = /signup|sign.?ups?\s+not\s+allowed|not allowed for this instance/i.test(code + " " + d);
+  if (!signup && !gFlagged()) return ""; // error อื่นที่ไม่ได้มาจากปุ่ม Google (เช่น ลิงก์ตั้งรหัส) คงการทำงานเดิม
+  if (signup) return G_NO_MEMBER;
+  if (/access_denied/i.test(err) && !code) return "ยกเลิกการเข้าสู่ระบบด้วย Google";
+  return "เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่ หรือเข้าด้วยอีเมลและรหัสผ่าน";
+}
+function gCleanUrl() { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+async function gLogin() {
+  var m = $("gMsg"), b = $("gGoogle"); m.className = "msg"; m.textContent = ""; b.disabled = true; gFlag(true);
+  var r; try { r = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: G_REDIRECT, queryParams: { hd: G_DOMAIN, prompt: "select_account" } } }); } catch (e) { r = { error: e }; }
+  if (r && r.error) { gFlag(false); b.disabled = false; m.textContent = "เปิดหน้าเข้าสู่ระบบด้วย Google ไม่ได้ กรุณาลองใหม่ หรือเข้าด้วยอีเมลและรหัสผ่าน"; }
+}
 const STATUS = {
   new: { label: "รอส่วนกลางมอบหมาย", step: 1, color: "slate" },
   assigned: { label: "มอบหมายแล้ว รอส่งซ่อม", step: 2, color: "amber" },
@@ -297,11 +329,14 @@ function showLogin(msg) {
   $("app").innerHTML = '<div class="login-screen"><div class="login-card">' +
     "<h1>🏥 ระบบแจ้งซ่อมออนไลน์</h1>" +
     '<div class="sub">วิทยาลัยพยาบาลบรมราชชนนี สุรินทร์ — เข้าสู่ระบบด้วยบัญชีอีเมลองค์กรเพื่อแจ้งซ่อมหรือดำเนินการ</div>' +
-    '<details class="first-help" open style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:10px 12px;margin:10px 0 4px;font-size:13.5px;line-height:1.6"><summary style="cursor:pointer;font-weight:700">เข้าครั้งแรก / ใส่รหัสอีเมลแล้วเข้าไม่ได้?</summary><div style="margin-top:6px">รหัสผ่านของระบบ<b>แยกจากรหัสอีเมล</b> ตั้งรหัสของท่านเองได้ดังนี้</div><ol style="margin:6px 0 4px;padding-left:20px"><li>กรอกอีเมลองค์กร (@bcnsurin.ac.th) ด้านล่าง</li><li>กดปุ่ม <b>ลืมรหัสผ่าน</b></li><li>เปิดอีเมล (ถ้าไม่พบ ดูในกล่องจดหมายขยะ) แล้วกดลิงก์</li><li>ตั้งรหัสใหม่อย่างน้อย 8 ตัว จะใช้รหัสเดียวกับอีเมลก็ได้</li><li>ครั้งต่อไปเข้าด้วยอีเมลและรหัสนี้ได้เลย</li></ol><div style="color:#555">เจ้าหน้าที่จะไม่ถามรหัสผ่านของท่าน • ติดปัญหาแจ้งงานพัสดุ</div></details>' +
+    '<details class="first-help" open style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:10px 12px;margin:10px 0 4px;font-size:13.5px;line-height:1.6"><summary style="cursor:pointer;font-weight:700">เข้าครั้งแรก / ใส่รหัสอีเมลแล้วเข้าไม่ได้?</summary><div style="margin-top:6px">รหัสผ่านของระบบ<b>แยกจากรหัสอีเมล</b> ตั้งรหัสของท่านเองได้ดังนี้</div><div style="margin-top:4px">หรือกดปุ่ม <b>เข้าสู่ระบบด้วย Google</b> แล้วเลือกบัญชีอีเมลวิทยาลัย (ไม่ต้องตั้งรหัสของระบบ)</div><ol style="margin:6px 0 4px;padding-left:20px"><li>กรอกอีเมลองค์กร (@bcnsurin.ac.th) ด้านล่าง</li><li>กดปุ่ม <b>ลืมรหัสผ่าน</b></li><li>เปิดอีเมล (ถ้าไม่พบ ดูในกล่องจดหมายขยะ) แล้วกดลิงก์</li><li>ตั้งรหัสใหม่อย่างน้อย 8 ตัว จะใช้รหัสเดียวกับอีเมลก็ได้</li><li>ครั้งต่อไปเข้าด้วยอีเมลและรหัสนี้ได้เลย</li></ol><div style="color:#555">เจ้าหน้าที่จะไม่ถามรหัสผ่านของท่าน • ติดปัญหาแจ้งงานพัสดุ</div></details>' +
     '<label class="field"><span class="lab">อีเมลองค์กร<span class="req"> *</span></span><input type="email" id="gEmail" class="inp" list="gEmails" autocomplete="username" placeholder="ชื่อ@bcnsurin.ac.th"><datalist id="gEmails">' + opts + "</datalist></label>" +
     '<label class="field"><span class="lab">รหัสผ่าน<span class="req"> *</span></span><span class="pw"><input type="password" id="gPw" class="inp" autocomplete="current-password"></span></label>' +
     '<div id="gMsg" class="msg" role="alert"></div>' +
     '<button class="btn btn-primary btn-block" id="gLogin">เข้าสู่ระบบ</button>' +
+    '<div style="display:flex;align-items:center;gap:8px;margin:10px 0;color:var(--slate-400);font-size:12px"><span style="flex:1;border-top:1px solid #e2e8f0"></span>หรือ<span style="flex:1;border-top:1px solid #e2e8f0"></span></div>' +
+    '<button class="btn btn-ghost btn-block" id="gGoogle" style="border:1px solid #cbd5e1;background:#fff;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>เข้าสู่ระบบด้วย Google</button>' +
+    '<div class="hint" style="text-align:center;margin-top:4px">ใช้ได้เฉพาะบัญชี @bcnsurin.ac.th ที่เป็นสมาชิกระบบ</div>' +
     '<div class="linkrow"><button class="lnk" id="gForgot">ลืมรหัสผ่าน</button>' + (rememberedEmails().length ? '<button class="lnk" id="gClear">ล้างอีเมลที่จำไว้ในเครื่องนี้</button>' : "") + "</div>" +
     '<button class="lnk guest" id="gGuest">เข้าชมสถานะแบบไม่ระบุตัวตน (ข้อมูลปกปิด ดูได้อย่างเดียว)</button>' +
     footerHTML() + "</div></div><div id=\"modalRoot\"></div><div id=\"toastRoot\"></div>";
@@ -312,9 +347,11 @@ function showLogin(msg) {
     if (!em || !pw) { m.textContent = "กรอกอีเมลและรหัสผ่าน"; return; }
     $("gLogin").disabled = true; var r = await sb.auth.signInWithPassword({ email: em, password: pw }); $("gLogin").disabled = false;
     if (r.error) { m.textContent = /Invalid login/i.test(r.error.message) ? "อีเมลหรือรหัสผ่านไม่ถูกต้อง — ถ้ายังไม่เคยตั้งรหัสของระบบ กด \"ลืมรหัสผ่าน\" เพื่อตั้งรหัสของท่านเอง" : "เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่"; return; }
+    gFlag(false);
     if (pw === DEF_PW) { try { localStorage.setItem("fixMustChangePw:" + em, "1"); } catch (e) {} }
     afterLogin();
   };
+  $("gGoogle").onclick = gLogin;
   $("gLogin").onclick = go; $("gPw").onkeydown = function (e) { if (e.key === "Enter") go(); };
   $("gForgot").onclick = async function (e) {
     e.preventDefault(); var em = $("gEmail").value.trim().toLowerCase(), m = $("gMsg");
@@ -399,18 +436,19 @@ function privacyGate(em) {
 /* ---------- เริ่มระบบหลังเข้าสู่ระบบ ---------- */
 async function afterLogin() {
   var u = await sb.auth.getUser(), user = u && u.data && u.data.user; if (!user) return showLogin();
-  var em = (user.email || "").toLowerCase(), must = false;
-  try { must = localStorage.getItem("fixMustChangePw:" + em) === "1"; } catch (e) {}
-  if (must) return pwView(true); // บังคับเฉพาะเมื่อเข้าด้วยรหัสตั้งต้น (ธงอยู่ในเครื่องจนกว่าจะเปลี่ยนรหัสสำเร็จ)
+  var em = (user.email || "").toLowerCase(), must = false, google = await viaGoogle(user);
+  if (google && em.slice(-(G_DOMAIN.length + 1)) !== "@" + G_DOMAIN) { gFlag(false); await sb.auth.signOut(); return showLogin("เข้าสู่ระบบด้วย Google ได้เฉพาะบัญชีของวิทยาลัย (@" + G_DOMAIN + ") — บัญชี " + (em || "-") + " ใช้ไม่ได้ ออกจากระบบให้แล้ว"); }
+  try { must = !google && localStorage.getItem("fixMustChangePw:" + em) === "1"; } catch (e) {}
+  if (must) return pwView(true); // บังคับเฉพาะเมื่อเข้าด้วยรหัสตั้งต้น (ธงอยู่ในเครื่องจนกว่าจะเปลี่ยนรหัสสำเร็จ) · เข้าด้วย Google ไม่บังคับ
   var boot;
-  try { boot = await rpc("fix_bootstrap"); } catch (e) { await sb.auth.signOut(); return showLogin("บัญชี " + em + " ยังไม่ได้รับสิทธิ์ใช้ระบบนี้ ติดต่อผู้ดูแลระบบ"); }
+  try { boot = await rpc("fix_bootstrap"); } catch (e) { if (google) gFlag(false); await sb.auth.signOut(); return showLogin(google ? "บัญชี " + em + " " + G_NO_MEMBER : "บัญชี " + em + " ยังไม่ได้รับสิทธิ์ใช้ระบบนี้ ติดต่อผู้ดูแลระบบ"); }
   var ack = false; try { ack = localStorage.getItem("fixPrivacyAck2:" + em) === "1"; } catch (e) {}
   if (!ack) return privacyGate(em);
   ME = boot.me; SET = boot.settings || {}; RESP = boot.responsible || {}; rememberEmail(em);
   try { REQS = await rpc("fix_list"); } catch (e) { REQS = []; }
   ROLE = "requester"; renderShell(); startPoll(); openDeepLink(); loadSurvey(); loadArea().then(function () { if (ROLE === "central") renderView(); });
 }
-async function logout() { stopPoll(); await sb.auth.signOut(); ME = null; REQS = []; PRINT_REP = null; ASSETS = null; SET = {}; RESP = {}; MEMBERS = []; MEMBER_PICK = null; EXPANDED = null; ASSIGN_PICKS = {}; IDENTITY = ""; ROLE = "requester"; closeGate(); showLogin(); }
+async function logout() { stopPoll(); gFlag(false); await sb.auth.signOut(); ME = null; REQS = []; PRINT_REP = null; ASSETS = null; SET = {}; RESP = {}; MEMBERS = []; MEMBER_PICK = null; EXPANDED = null; ASSIGN_PICKS = {}; IDENTITY = ""; ROLE = "requester"; closeGate(); showLogin(); }
 function startPoll() { stopPoll(); pollT = setInterval(function () { if (!document.hidden && !document.querySelector(".modal-overlay") && ME) reload(true); }, 30000); }
 function stopPoll() { if (pollT) { clearInterval(pollT); pollT = null; } }
 
@@ -2396,6 +2434,8 @@ async function doRestore() {
 (async function boot() {
   sb.auth.onAuthStateChange(function (ev) { if (ev === "PASSWORD_RECOVERY") pwView(false, true); });
   if (/type=recovery/.test(location.hash)) return;
+  var gErr = gUrlError();
+  if (gErr) { gFlag(false); try { await sb.auth.getSession(); } catch (e) {} try { await sb.auth.signOut(); } catch (e) {} gCleanUrl(); return showLogin(gErr); }
   try { var s = await sb.auth.getSession(); if (s && s.data && s.data.session) return afterLogin(); } catch (e) {}
   showLogin();
 })();
