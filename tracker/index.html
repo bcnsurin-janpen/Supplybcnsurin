@@ -1542,6 +1542,17 @@ function onStageDateChange(statusId){
   const datesMap = {};
   st.forEach(s=>{ const inp=document.getElementById('stage-'+s.id); if(inp && inp.value) datesMap[s.id]=inp.value; });
   const statusSel = document.getElementById('m-status');
+  // ล้างวันที่ของ "สถานะปัจจุบัน" ออก → ย้ายสถานะกลับไปที่ขั้นตอนล่าสุดที่ยังมีวันที่ (ผู้ใช้เห็นก่อนกดบันทึก)
+  if(statusId===statusSel.value && !datesMap[statusId]){
+    let back = st[0];
+    st.forEach(s=>{ if(datesMap[s.id]) back = s; });
+    if(back && back.id!==statusSel.value){
+      statusSel.value = back.id;
+      onModalStatusChange(back.id);
+      CLOUD.toast('ล้างวันที่ของสถานะปัจจุบันแล้ว — ย้ายสถานะกลับเป็น "' + back.name + '" (กดบันทึกเพื่อยืนยัน)');
+    }
+    return;
+  }
   const effective = computeEffectiveStatus(datesMap, statusSel.value);
   if(effective !== statusSel.value){
     statusSel.value = effective;
