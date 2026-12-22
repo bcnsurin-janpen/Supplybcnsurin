@@ -539,6 +539,10 @@ function waitingCancel(){return fyProjects().filter(p=>p.items.some(i=>i.cancell
 function fyPurchases(){return S.purchases.filter(x=>x.fy===FY)}
 function usedOf(itemId){return r2(sum(S.purchases.filter(x=>x.itemId===itemId),x=>num(x.amount)))}
 function projUsed(p){return r2(sum(S.purchases.filter(x=>x.projectId===p.id),x=>num(x.amount)))}
+// รายการตัดยอดของโครงการ / รายการซื้อจ้าง (ไม่แก้ S.purchases)
+function puOfProj(pid){return S.purchases.filter(function(x){return x.projectId===pid})}
+function puOfItem(iid){return S.purchases.filter(function(x){return x.itemId===iid})}
+function puSumTxt(xs){return xs.length+' รายการ '+money(r2(sum(xs,function(x){return num(x.amount)})))+' บาท'}
 function projBudget(p){return r2(sum(activeItems(p),i=>num(i.budget)))}
 function itemOverdue(i){
   if(!i.months.length||i.cancelled)return false;
@@ -746,6 +750,8 @@ function saveEditor(){
   if(!ED.name.trim()){toast('กรุณาใส่ชื่อโครงการ');return}
   if(ED.hasBuy!==true&&ED.hasBuy!==false){toast('กรุณาติ๊กว่าโครงการมีรายการซื้อ/จ้าง/เช่าหรือไม่');return}
   if(ED.hasBuy===true&&!activeItems(ED).length&&!confirm('ติ๊กว่า "มี" รายการซื้อ/จ้าง/เช่า แต่ยังไม่ได้ลงรายการ บันทึกไว้ก่อนหรือไม่?'))return;
+  const lost=edLostPurchases(ED);
+  if(lost.length){alert('บันทึกไม่ได้: รายการต่อไปนี้มีการตัดยอดแล้ว แต่หายไปจากโครงการ\n- '+lost.join('\n- ')+'\n\nรายการที่มีตัดยอดลบไม่ได้ ให้ใช้ "ยกเลิกรายการ" แทน (กดปิดหน้าต่างโดยไม่บันทึก แล้วเปิดใหม่)');return}
   const isNew=ED._new;const orig=ED._orig;delete ED._new;delete ED._orig;
   ED.checks=ED.checks.filter(c=>(c.result&&c.result.trim())||c.recvDate);
   const changedItems=!isNew&&orig!==null&&JSON.stringify(ED.items)!==orig;
@@ -753,7 +759,8 @@ function saveEditor(){
     const before=JSON.parse(orig);
     const onlyCancel=before.length===ED.items.length&&ED.items.every((i,k)=>JSON.stringify(Object.assign({},i,{cancelled:false,pendingCancel:false}))===JSON.stringify(Object.assign({},before[k],{cancelled:false,pendingCancel:false})));
     if(!onlyCancel){
-      const reason=prompt('โครงการนี้อยู่ในแผนที่อนุมัติแล้ว การแก้ไขรายการจะถูกบันทึกเป็น "รอเสนอเปลี่ยนแปลงแผน"\nระบุเหตุผลการเปลี่ยนแปลง (ยกเลิก = ไม่บันทึก):','ผู้จัดทำโครงการเปลี่ยนแปลงรายการซื้อ/จ้าง');
+      const puW=chgPurchaseWarn(before,ED.items);
+      const reason=prompt('โครงการนี้อยู่ในแผนที่อนุมัติแล้ว การแก้ไขรายการจะถูกบันทึกเป็น "รอเสนอเปลี่ยนแปลงแผน"\n'+(puW.length?'\n⚠ รายการที่ถูกแก้ไขมีการตัดยอดแล้ว (ข้อมูลตัดยอดเก็บไว้ตามเดิม ตรวจว่ายังตรงกับรายการใหม่):\n- '+puW.join('\n- ')+'\n\n':'')+'ระบุเหตุผลการเปลี่ยนแปลง (ยกเลิก = ไม่บันทึก):','ผู้จัดทำโครงการเปลี่ยนแปลงรายการซื้อ/จ้าง');
       if(reason===null)return;
       ED.pendingChange={reason:reason||'เปลี่ยนแปลงรายการ',before:before.filter(i=>!i.cancelled),date:todayISO()};
     }
@@ -762,6 +769,13 @@ function saveEditor(){
   if(ix>=0)S.projects[ix]=ED;else S.projects.push(ED);
   save();closeModal();render();toast('บันทึกแล้ว');
 }
+// รายการที่เคยมีในโครงการ (ฉบับที่บันทึกไว้) และมีตัดยอดแล้ว แต่ไม่อยู่ใน ED.items
+function edLostPurchases(ed){const o=proj(ed.id);if(!o)return [];const ids={};ed.items.forEach(function(i){ids[i.id]=1});
+  return o.items.filter(function(i){return !ids[i.id]&&puOfItem(i.id).length}).map(function(i){return i.name+' (ตัดยอด '+puSumTxt(puOfItem(i.id))+')'})}
+// เปลี่ยนแปลงแผน: รายการเดิมที่ถูกแก้/ตัดออก/ยกเลิก และมีตัดยอดแล้ว
+function chgPurchaseWarn(before,items){const out=[];before.forEach(function(b){const xs=puOfItem(b.id);if(!xs.length)return;const n=items.find(function(i){return i.id===b.id});
+  const how=!n?'ตัดออก':n.cancelled&&!b.cancelled?'ยกเลิก':(n.name!==b.name||num(n.budget)!==num(b.budget)||n.fund!==b.fund||num(n.qty)!==num(b.qty)||n.unit!==b.unit||n.method!==b.method)?'แก้ไข':'';
+  if(how)out.push(b.name+' ['+how+'] ตัดยอดแล้ว '+puSumTxt(xs))});return out}
 function closeModal(){document.getElementById('modal').innerHTML='';ED=null;MD=null}
 
 function addOwner(){
@@ -875,8 +889,35 @@ function mkBatch(type){
   S.batches.push(b);save();render();openExport(b);if(type==='approve'&&(b.routed.drug+b.routed.supply+b.routed.eq)){toast(`สร้างแผน ครั้งที่ ${b.no} แล้ว และส่งเข้า แผนยา ${b.routed.drug} · แผนเวชภัณฑ์ ${b.routed.supply} · แผนครุภัณฑ์ ${b.routed.eq} รายการ`);return}toast(`สร้าง${({approve:'แผน',change:'การเปลี่ยนแปลงแผน',cancel:'รายการยกเลิก'})[type]} ครั้งที่ ${b.no} แล้ว — กรอกเลขที่บันทึกและพิมพ์เอกสารได้ในตาราง ง.`);
 }
 function delBatch(id){
-  const b=S.batches.find(x=>x.id===id);
+  const b=S.batches.find(x=>x.id===id);if(!b)return;
+  const withPu=b.projectIds.map(proj).filter(function(p){return p&&puOfProj(p.id).length});
+  if(withPu.length){delBatchAsk(b,withPu);return}
   if(!confirm(`ลบ ${({approve:'แผน',change:'การเปลี่ยนแปลงแผน',cancel:'รายการยกเลิก'})[b.type]} ครั้งที่ ${b.no}? โครงการจะกลับไปอยู่ในรายการ "รอเสนอ"`))return;
+  delBatchRun(b);
+}
+// มีตัดยอดแล้ว: หน้าต่างยืนยัน ต้องพิมพ์เลขครั้งที่
+function delBatchAsk(b,withPu){
+  const T=({approve:'แผน',change:'การเปลี่ยนแปลงแผน',cancel:'รายการยกเลิก'})[b.type];
+  const all=[];withPu.forEach(function(p){puOfProj(p.id).forEach(function(x){all.push(x)})});
+  MD={type:'delbatch',id:b.id};
+  const M=document.getElementById('modal');
+  M.innerHTML='<div class="modal-back"><div class="modal narrow"><div class="mh"><h3>ลบ'+T+' ครั้งที่ '+b.no+'</h3><button class="btn sm" data-act="close">ปิด</button></div><div class="mb">'+
+    '<p style="color:var(--warn);font-weight:600">โครงการในครั้งนี้มีการตัดยอดการใช้งบแล้ว</p>'+
+    '<p>โครงการที่มีตัดยอด <b>'+withPu.length+'</b> โครงการ · รายการตัดยอด <b>'+all.length+'</b> รายการ · ยอดรวม <b>'+money(r2(sum(all,function(x){return num(x.amount)})))+'</b> บาท</p>'+
+    '<ul id="dbList">'+withPu.map(function(){return '<li></li>'}).join('')+'</ul>'+
+    '<p style="color:var(--ok);font-weight:600">ข้อมูลตัดยอดจะเก็บไว้ทั้งหมด และกลับมาแสดงตามเดิมเมื่อโครงการเข้าแผนครั้งใหม่</p>'+
+    (b.type==='approve'?'<p class="small muted">ระหว่างนี้ดูยอดได้ที่หน้า "ตัดยอดการใช้งบ" ส่วน "มีการตัดยอดแล้ว แต่ไม่อยู่ในแผนปัจจุบัน" · โครงการจะกลับไปอยู่ในรายการ "รอเสนอ"</p>':'')+
+    '<div class="field"><label>พิมพ์เลข <b>'+b.no+'</b> เพื่อยืนยันการลบ'+T+' ครั้งที่ '+b.no+'</label><input type="text" id="dbNo" autocomplete="off" style="width:120px"></div><div id="dbMsg" style="color:var(--bad);min-height:1.2em"></div></div>'+
+    '<div class="mf"><button class="btn" data-act="close">ยกเลิก</button><button class="btn danger" data-act="delBatchDo">ลบ'+T+' ครั้งที่ '+b.no+'</button></div></div></div>';
+  const li=M.querySelectorAll('#dbList li');withPu.forEach(function(p,k){li[k].textContent=p.name+' — ตัดยอด '+puSumTxt(puOfProj(p.id))});
+}
+function delBatchDo(){
+  const b=MD&&S.batches.find(function(x){return x.id===MD.id});if(!b){closeModal();return}
+  const v=(document.getElementById('dbNo').value||'').trim();
+  if(v!==String(b.no)){document.getElementById('dbMsg').textContent='พิมพ์เลข '+b.no+' ให้ตรง เพื่อยืนยัน';return}
+  closeModal();delBatchRun(b);
+}
+function delBatchRun(b){
   const un=b.type==='approve'&&b.projectIds.some(pid=>{const p=proj(pid);return p&&pStatus(p)==='signed'})&&confirm('ให้โครงการในแผนนี้กลับเป็น "ยังไม่ลงชื่อ" ด้วยหรือไม่?\n(ตกลง = ยกเลิกการลงชื่อ · ยกเลิก = คงการลงชื่อไว้)');
   b.projectIds.forEach(pid=>{const p=proj(pid);if(!p)return;
     if(un)unsign(p);
@@ -897,14 +938,45 @@ function vSpend(){
   const sel=UI.resProject&&proj(UI.resProject)&&proj(UI.resProject).fy===FY?proj(UI.resProject):null;
   const recent=fyPurchases().slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,15);
   return `<div class="row" style="margin-bottom:10px"><h2 class="grow" style="margin:0">ตัดยอดการใช้งบตามแผน ปีงบประมาณ ${FY}</h2>
-   <button class="btn pri" data-act="importJson">นำเข้าไฟล์ข้อมูลงาน (.json)</button><button class="btn" data-act="newPurchase">+ บันทึกเอง</button></div>
+   <button class="btn pri" data-act="importJson">นำเข้าไฟล์ข้อมูลงาน (.json)</button><button class="btn" data-act="newPurchase">+ บันทึกเอง</button><button class="btn" data-act="puOrphan">ตรวจรายการตัดยอดตกหล่น</button></div>
   <p class="small muted">นำเข้าไฟล์ .json ที่ใช้ออกชุดเอกสารในระบบเอกสารพัสดุ ระบบจะจับคู่โครงการจากรหัสหรือชื่อโครงการ แล้วตัดยอดให้ทั้งทะเบียนคุม สรุปค่าใช้จ่าย และรายงานผล ในครั้งเดียว</p>
   <div class="card"><div class="row" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><input type="search" id="spQ" value="${esc(UI.spendQ||'')}" placeholder="ค้นหาโครงการ — พิมพ์ชื่อ รหัส ผู้รับผิดชอบ หรือรายการ แล้วกด Enter เพื่อเปิด" style="flex:1;min-width:260px" autocomplete="off"><span class="small muted" id="spCnt"></span></div>
   <table class="t" id="spTbl"><tr><th>โครงการในแผน</th><th class="n">งบตามแผน</th><th class="n">ใช้ไป</th><th class="n">คงเหลือ</th><th style="width:18%"></th></tr>
   ${ps.map(p=>{const b=projBudget(p),u=projUsed(p);const pct=b?u/b*100:0;return `<tr data-sq="${esc(spHay(p))}"${p.id===UI.resProject?' class="sel"':''}><td><span class="link" data-act="selProj" data-id="${p.id}">${esc(p.name)}</span></td><td class="n">${money(b)}</td><td class="n">${money(u)}</td><td class="n" style="${b-u<0?'color:var(--bad)':''}">${money(b-u)}</td><td><div class="bar"><i class="${pct>100?'over':''}" style="width:${Math.min(100,pct)}%"></i></div></td></tr>`}).join('')||'<tr><td colspan="5" class="empty">ยังไม่มีโครงการในแผน</td></tr>'}
   </table></div>
+  ${spOutPlanCard()}
   ${sel?projLedger(sel):''}
   <div class="card"><h3 style="margin-top:0">รายการล่าสุด</h3>${recent.length?purchaseTable(recent,true):'<div class="empty">ยังไม่มี</div>'}</div>`;
+}
+// โครงการปีงบนี้ที่มีตัดยอดแล้ว แต่ไม่อยู่ในแผนปัจจุบัน (แผนถูกลบ / ยกเลิกโครงการ)
+function spOutPlan(){return fyProjects().filter(function(p){return (!inPlan(p)||p.cancelled)&&puOfProj(p.id).length})}
+function spOutPlanCard(){const ps=spOutPlan();if(!ps.length)return '';
+  return '<div class="card"><h3 style="margin-top:0">มีการตัดยอดแล้ว แต่ไม่อยู่ในแผนปัจจุบัน ('+ps.length+')</h3><p class="small muted">ข้อมูลตัดยอดยังเก็บไว้ครบ จะกลับไปแสดงในตารางด้านบนเมื่อโครงการเข้าแผนครั้งใหม่ · คลิกชื่อโครงการเพื่อดูรายการ</p>'+
+    '<table class="t"><tr><th>โครงการ</th><th>สถานะ</th><th class="n">รายการตัดยอด</th><th class="n">ใช้ไป</th></tr>'+
+    ps.map(function(p){return '<tr'+(p.id===UI.resProject?' class="sel"':'')+'><td><span class="link" data-act="selProj" data-id="'+esc(p.id)+'">'+esc(p.name)+'</span></td><td>'+(p.cancelled?'<span class="tag s-cancel">ยกเลิกโครงการ</span>':'<span class="tag s-new">รอเข้าแผนใหม่</span>')+'</td><td class="n">'+puOfProj(p.id).length+'</td><td class="n">'+money(projUsed(p))+'</td></tr>'}).join('')+'</table></div>'}
+function puIsOrphan(x){const p=proj(x.projectId);return !p||!p.items.some(function(i){return i.id===x.itemId})}
+function puOrphanOpen(){
+  const xs=fyPurchases().filter(puIsOrphan);MD={type:'puorphan'};const M=document.getElementById('modal');
+  const pOpt=function(){return '<option value="">— เลือกโครงการ —</option>'+fyProjects().map(function(p){return '<option value="'+esc(p.id)+'">'+esc(p.name)+(p.cancelled?' (ยกเลิก)':inPlan(p)?'':' (ไม่อยู่ในแผน)')+'</option>'}).join('')};
+  M.innerHTML='<div class="modal-back"><div class="modal"><div class="mh"><h3>ตรวจรายการตัดยอดตกหล่น · ปีงบ '+FY+'</h3><button class="btn sm" data-act="close">ปิด</button></div><div class="mb">'+
+    '<p class="small muted">รายการตัดยอดที่โครงการหรือรายการซื้อ/จ้างที่ผูกไว้ไม่พบแล้ว (ข้อมูลเก่า) · เลือกโครงการและรายการที่จะผูกใหม่ทีละแถว แล้วกด "ผูกใหม่"</p>'+
+    (xs.length?'<div style="overflow-x:auto"><table class="t"><tr><th>วันที่</th><th>ผู้ขาย/ผู้รับจ้าง</th><th>รายการ</th><th class="n">จำนวนเงิน</th><th>ผูกอยู่เดิม</th><th>ผูกใหม่กับ</th><th></th></tr>'+
+      xs.map(function(x){const p=proj(x.projectId);return '<tr data-orow="'+esc(x.id)+'"><td class="small">'+thDate(x.date)+'</td><td class="oV"></td><td class="oD"></td><td class="n">'+money(x.amount)+'</td><td class="small oW"></td><td><select class="oP" data-oid="'+esc(x.id)+'" style="max-width:260px">'+pOpt()+'</select><br><select class="oI" style="max-width:260px;margin-top:4px"><option value="">— เลือกรายการ —</option></select></td><td><button class="btn sm pri" data-act="puBind" data-id="'+esc(x.id)+'">ผูกใหม่</button></td></tr>'}).join('')+'</table></div>':'<div class="empty">ไม่พบรายการตัดยอดตกหล่น</div>')+
+    '</div><div class="mf"><button class="btn" data-act="close">ปิด</button></div></div></div>';
+  xs.forEach(function(x){const tr=M.querySelector('tr[data-orow="'+x.id+'"]');const p=proj(x.projectId);
+    tr.querySelector('.oV').textContent=x.vendor||'';tr.querySelector('.oD').textContent=x.desc||'';
+    tr.querySelector('.oW').textContent=p?p.name+' · ไม่พบรายการซื้อ/จ้างเดิม':'ไม่พบโครงการเดิม';
+    if(p){const sp=tr.querySelector('.oP');sp.value=p.id;puOrphanItems(sp)}});
+}
+function puOrphanItems(sel){const tr=sel.closest('tr');const is=tr.querySelector('.oI');const p=proj(sel.value);
+  is.innerHTML='<option value="">— เลือกรายการ —</option>'+(p?p.items.map(function(i){return '<option value="'+esc(i.id)+'">'+esc(i.name)+(i.cancelled?' (ยกเลิกแล้ว)':'')+' · งบ '+money(i.budget)+'</option>'}).join(''):'')}
+document.addEventListener('change',function(e){if(e.target.classList&&e.target.classList.contains('oP')&&MD&&MD.type==='puorphan')puOrphanItems(e.target)});
+function puBind(xid){
+  const x=S.purchases.find(function(y){return y.id===xid});const tr=document.querySelector('tr[data-orow="'+xid+'"]');if(!x||!tr)return;
+  const p=proj(tr.querySelector('.oP').value),iid=tr.querySelector('.oI').value,i=p&&p.items.find(function(y){return y.id===iid});
+  if(!p||!i){toast('เลือกโครงการและรายการก่อน');return}
+  if(!confirm('ผูกรายการตัดยอด\n'+thDate(x.date)+' · '+(x.vendor||'')+' · '+(x.desc||'')+' · '+money(x.amount)+' บาท\n\nเข้ากับ\nโครงการ: '+p.name+'\nรายการ: '+i.name+'\n\nยืนยันหรือไม่?'))return;
+  x.projectId=p.id;x.itemId=i.id;save();render();toast('ผูกใหม่แล้ว');puOrphanOpen();
 }
 function spHay(p){return thNorm([p.name,p.code,p.unit,ownerText?ownerText(p):p.owner,...activeItems(p).map(i=>i.name)].join(' ')).toLowerCase()}
 function spFilter(){const q=document.getElementById('spQ');if(!q)return;const ts=thNorm(q.value).toLowerCase().split(' ').filter(Boolean);let n=0,tot=0;
@@ -915,9 +987,10 @@ document.addEventListener('keydown',e=>{if(e.target.id==='spQ'&&e.key==='Enter')
   if(v.length===1)v[0].querySelector('[data-act=selProj]').click();else toast(v.length?`พบ ${v.length} โครงการ — พิมพ์เพิ่มให้เหลือโครงการเดียว หรือคลิกชื่อโครงการ`:'ไม่พบโครงการ')}
   if(e.target.id==='spQ'&&e.key==='Escape'){e.target.value='';UI.spendQ='';spFilter()}});
 function projLedger(p){
-  return `<div class="card" id="ledger"><div class="row"><h3 class="grow" style="margin:0">${esc(p.name)}</h3><button class="btn sm" data-act="newPurchase" data-pid="${p.id}">+ บันทึกการใช้งบ</button><button class="btn sm" data-act="selProj" data-id="">ปิด</button></div>
-  ${activeItems(p).map((i,k)=>{const ps=S.purchases.filter(x=>x.itemId===i.id).sort((a,b)=>(a.date||'').localeCompare(b.date||''));const u=usedOf(i.id);
-   return `<div class="row" style="margin-top:14px"><h3 class="grow" style="margin:0">${k+1}. ${esc(i.name)} <span class="small muted">· ${esc(i.fund)} · ${esc(i.method||'')} · งบ ${money(i.budget)} · ใช้ไป ${money(u)} · คงเหลือ <b style="${i.budget-u<0?'color:var(--bad)':''}">${money(num(i.budget)-u)}</b></span></h3><button class="btn sm" data-act="newPurchase" data-pid="${p.id}" data-iid="${i.id}">+ บันทึกการจัดซื้อรายการนี้</button></div>
+  const rec=inPlan(p)&&!p.cancelled; // บันทึกตัดยอดใหม่ได้เฉพาะโครงการที่อยู่ในแผน
+  return `<div class="card" id="ledger"><div class="row"><h3 class="grow" style="margin:0">${esc(p.name)}</h3>${rec?`<button class="btn sm" data-act="newPurchase" data-pid="${p.id}">+ บันทึกการใช้งบ</button>`:`<span class="tag ${p.cancelled?'s-cancel':'s-new'}">${p.cancelled?'ยกเลิกโครงการ':'รอเข้าแผนใหม่'}</span>`}<button class="btn sm" data-act="selProj" data-id="">ปิด</button></div>
+  ${p.items.filter(i=>!i.cancelled||puOfItem(i.id).length).map((i,k)=>{const ps=S.purchases.filter(x=>x.itemId===i.id).sort((a,b)=>(a.date||'').localeCompare(b.date||''));const u=usedOf(i.id);
+   return `<div class="row" style="margin-top:14px"><h3 class="grow" style="margin:0">${k+1}. ${esc(i.name)} <span class="small muted">· ${esc(i.fund)} · ${esc(i.method||'')} · งบ ${money(i.budget)} · ใช้ไป ${money(u)} · คงเหลือ <b style="${i.budget-u<0?'color:var(--bad)':''}">${money(num(i.budget)-u)}</b></span>${i.cancelled?' <span class="tag s-cancel">ยกเลิกแล้ว</span>':''}</h3>${rec&&!i.cancelled?`<button class="btn sm" data-act="newPurchase" data-pid="${p.id}" data-iid="${i.id}">+ บันทึกการจัดซื้อรายการนี้</button>`:''}</div>
    ${ps.length?purchaseTable(ps):'<div class="small muted">ยังไม่มีการใช้งบ</div>'}
    <div class="row small" style="margin-top:4px">ผลตามแผน: <select data-ires="${i.id}" data-iresf="resOk"><option value="" ${!i.resOk?'selected':''}>อัตโนมัติ (${resultOf(i).ok?'เป็นไปตามแผน':resultOf(i).note||'-'})</option><option value="yes" ${i.resOk==='yes'?'selected':''}>เป็นไปตามแผน</option><option value="no" ${i.resOk==='no'?'selected':''}>ไม่เป็นไปตามแผน</option></select>
     <input type="text" data-ires="${i.id}" data-iresf="resNote" value="${esc(i.resNote||'')}" placeholder="สาเหตุ (ถ้าไม่เป็นไปตามแผน)" style="flex:1;min-width:220px"></div>`}).join('')}
@@ -928,9 +1001,10 @@ function purchaseTable(ps,showProj){
   ${ps.map(x=>`<tr><td class="small">${thDate(x.date)}</td>${showProj?`<td class="small">${esc((proj(x.projectId)||{}).name||'')}</td>`:''}<td>${esc(x.vendor)}</td><td>${esc(x.desc)}${x.source==='json'?' <span class="tag s-ok">json</span>':''}${(x.lines||[]).length?`<div class="small muted">${x.lines.map((l,k)=>`${k+1}) ${esc(l.name)} ${l.qty??''} ${esc(l.unit||'')} × ${money(l.price)} = ${money(num(l.qty)*num(l.price))}`).join('<br>')}</div>`:''}</td><td class="small">${esc(x.poNo||'')}</td><td class="n">${money(x.amount)}</td><td style="white-space:nowrap"><button class="btn sm" data-act="editPurchase" data-id="${x.id}">แก้ไข</button> <button class="btn sm danger" data-act="delPurchase" data-id="${x.id}">✕</button></td></tr>`).join('')}</table>`;
 }
 function planProjOptions(sel){
-  return fyProjects().filter(p=>inPlan(p)&&!p.cancelled).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}${p.code?' ['+esc(p.code)+']':''}</option>`).join('');
+  const extra=sel&&proj(sel)&&!(inPlan(proj(sel))&&!proj(sel).cancelled)?[proj(sel)]:[];
+  return extra.map(function(p){return '<option value="'+esc(p.id)+'" selected>'+esc(p.name)+' (ไม่อยู่ในแผนปัจจุบัน)</option>'}).join('')+fyProjects().filter(p=>inPlan(p)&&!p.cancelled).map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)}${p.code?' ['+esc(p.code)+']':''}</option>`).join('');
 }
-function itemOptions(pid,sel){const p=proj(pid);if(!p)return '';return activeItems(p).map(i=>`<option value="${i.id}" ${i.id===sel?'selected':''}>${esc(i.name)} (${esc(i.fund)} · คงเหลือ ${money(num(i.budget)-usedOf(i.id))})</option>`).join('')}
+function itemOptions(pid,sel){const p=proj(pid);if(!p)return '';const xi=p.items.find(function(i){return i.id===sel&&i.cancelled});return (xi?'<option value="'+esc(xi.id)+'" selected>'+esc(xi.name)+' (ยกเลิกแล้ว)</option>':'')+activeItems(p).map(i=>`<option value="${i.id}" ${i.id===sel?'selected':''}>${esc(i.name)} (${esc(i.fund)} · คงเหลือ ${money(num(i.budget)-usedOf(i.id))})</option>`).join('')}
 function puCalc(x){const L=(x.lines||[]).filter(l=>(l.name||'').trim()||num(l.price));
   if(!L.length){const a=num(x.amount);const vm=x.vatMode||'none';return {sub:vm==='excl'?r2(a/1.07):a,vat:vm==='none'?0:vm==='incl'?r2(a*7/107):r2(a-a/1.07),total:a}}
   const sub=r2(sum(L,l=>num(l.qty)*num(l.price)));const vm=x.vatMode||'none';const tx=r2(sum(L.filter(l=>!l.vatExempt),l=>num(l.qty)*num(l.price)));
@@ -2197,7 +2271,9 @@ document.addEventListener('click',e=>{
     chkFixMulti:()=>{const v=[...document.querySelectorAll('.edFix:checked')].map(x=>x.value);const o=(document.getElementById('edFixOther').value||'').trim();if(o)v.push(o);if(!v.length){toast('เลือกเหตุที่ส่งกลับอย่างน้อย 1 ข้อ');return}readEditor();addRound(ED,v.join('; '));drawEditor()},
     chkRecv:()=>{readEditor();ED.checks.push({recvDate:todayISO(),date:'',result:'',sentBack:'',note:''});drawEditor()},
     itemAdd:()=>{readEditor();if(ED.hasBuy!==true){toast('ติ๊ก "มี" รายการซื้อ/จ้าง/เช่า ก่อน');return}ED.items.push({id:uid('i'),name:'',kind:'ซื้อ',qty:1,unit:'รายการ',budget:null,fund:S.settings.funds[0],method:'เฉพาะเจาะจง',months:[]});drawEditor()},
-    itemDel:()=>{readEditor();const k=+t.dataset.k;const i=ED.items[k];if(ED.planBatch&&S.batches.some(b=>b.id===ED.planBatch)){if(confirm('รายการนี้อยู่ในแผนที่อนุมัติแล้ว\nตกลง = ยกเลิกรายการ (ไปเสนอยกเลิกในแผน)\nยกเลิก = ไม่ทำอะไร')){i.cancelled=true;i.pendingCancel=true}}else ED.items.splice(k,1);drawEditor()},
+    itemDel:()=>{readEditor();const k=+t.dataset.k;const i=ED.items[k];const pu=puOfItem(i.id);
+      if(pu.length){if(confirm('รายการนี้มีการตัดยอดแล้ว '+puSumTxt(pu)+' ลบไม่ได้\n\nตกลง = ยกเลิกรายการ (ข้อมูลรายการและข้อมูลตัดยอดยังเก็บไว้)\nยกเลิก = ไม่ทำอะไร')){i.cancelled=true;if(ED.planBatch&&S.batches.some(b=>b.id===ED.planBatch))i.pendingCancel=true}drawEditor();return}
+      if(ED.planBatch&&S.batches.some(b=>b.id===ED.planBatch)){if(confirm('รายการนี้อยู่ในแผนที่อนุมัติแล้ว\nตกลง = ยกเลิกรายการ (ไปเสนอยกเลิกในแผน)\nยกเลิก = ไม่ทำอะไร')){i.cancelled=true;i.pendingCancel=true}}else ED.items.splice(k,1);drawEditor()},
     itemRestore:()=>{readEditor();const i=ED.items[+t.dataset.k];i.cancelled=false;i.pendingCancel=false;drawEditor()},
     itemPaste:()=>{readEditor();const txt=prompt('วางข้อมูลจาก Excel (แต่ละแถว: รายการ | จำนวน | หน่วยนับ | งบประมาณ | หมวดเงิน)');if(!txt)return;txt.split(/\r?\n/).filter(l=>l.trim()).forEach(l=>{const c=l.split('\t');const name=(c[0]||'').replace(/^\s*\d+\s*\.\s*/,'').trim();ED.items.push({id:uid('i'),name,kind:/^จัดจ้าง/.test(name)?'จ้าง':/^จัดเช่า/.test(name)?'เช่า':'ซื้อ',qty:c[1]?num(c[1]):null,unit:(c[2]||'').trim(),budget:c[3]?num(c[3]):null,fund:(c[4]||'').trim()||S.settings.funds[0],method:'เฉพาะเจาะจง',months:[]})});drawEditor()},
     chkDel:()=>{readEditor();ED.checks.splice(+t.dataset.k,1);drawEditor()},
@@ -2206,12 +2282,15 @@ document.addEventListener('click',e=>{
     projSave:()=>saveEditor(),
     projDelete:()=>{if(delProject(ED.id))closeModal()},
     projDel:()=>delProject(id),
-    projCancel:()=>{readEditor();ED.cancelled=!ED.cancelled;drawEditor()},
+    projCancel:()=>{readEditor();if(!ED.cancelled){const pu=puOfProj(ED.id);if(pu.length&&!confirm('โครงการนี้มีการตัดยอดแล้ว '+puSumTxt(pu)+'\n\nยกเลิกโครงการหรือไม่?\nข้อมูลตัดยอดยังเก็บไว้ทั้งหมด ดูได้ที่หน้า "ตัดยอดการใช้งบ" ส่วน "มีการตัดยอดแล้ว แต่ไม่อยู่ในแผนปัจจุบัน"'))return}ED.cancelled=!ED.cancelled;drawEditor()},
     copyPrev:()=>openCopyPrev(),
     copyDo:()=>doCopy(),
     mkBatch:()=>mkBatch(t.dataset.t),
-    delBatch:()=>delBatch(id),
-    undoChange:()=>{const p=proj(id);if(!confirm('ย้อนรายการกลับเป็นฉบับก่อนแก้ไข?'))return;const keepIds=new Set(p.pendingChange.before.map(i=>i.id));p.items=p.items.filter(i=>i.cancelled&&!keepIds.has(i.id)).concat(p.pendingChange.before);p.pendingChange=null;save();render()},
+    delBatch:()=>delBatch(id),delBatchDo:()=>delBatchDo(),
+    puOrphan:()=>puOrphanOpen(),puBind:()=>puBind(id),
+    undoChange:()=>{const p=proj(id);const keep0={};p.pendingChange.before.forEach(i=>{keep0[i.id]=1});const lostU=p.items.filter(i=>!(i.cancelled&&!keep0[i.id])&&!keep0[i.id]&&puOfItem(i.id).length);
+      if(lostU.length){alert('ย้อนกลับไม่ได้: รายการที่เพิ่มในการแก้ไขครั้งนี้มีการตัดยอดแล้ว\n- '+lostU.map(i=>i.name+' (ตัดยอด '+puSumTxt(puOfItem(i.id))+')').join('\n- ')+'\n\nแก้ไขรายการในโครงการเองแทน');return}
+      if(!confirm('ย้อนรายการกลับเป็นฉบับก่อนแก้ไข?'))return;const keepIds=new Set(p.pendingChange.before.map(i=>i.id));p.items=p.items.filter(i=>i.cancelled&&!keepIds.has(i.id)).concat(p.pendingChange.before);p.pendingChange=null;save();render()},
     prPlan:()=>{const b=S.batches.find(x=>x.id===id);doPrint(planTableHTML(batchSnap(b),batchTitle(b),orderFor('action',b.orderId,b.fy)),true)},
     prMemo:()=>{const b=S.batches.find(x=>x.id===id);doPrint(memoHTML(b),false)},
     docMemo:()=>{const b=S.batches.find(x=>x.id===id);downloadDoc(b,`บันทึก_${batchTitle(b)}.doc`)},
