@@ -1835,7 +1835,16 @@ function eqFy(fy=FY){const prev=S.eq.byFy[fy-1];S.eq.byFy[fy]=S.eq.byFy[fy]||{ma
 function eqItems(fy=FY){return S.eq.items.filter(i=>i.fy===fy).sort((a,b)=>(a.seq||0)-(b.seq||0))}
 function thMonth(ym,short){if(!ym)return '';const [y,m]=ym.split('-').map(Number);return short?`${TH_MONTHS_S[m-1]} ${String(y+543).slice(2)}`:`${TH_MONTHS[m-1]} ${y+543}`}
 function mil(v){if(v===null||v===undefined||v==='')return '';const x=num(v)/1e6;let s=x.toFixed(4).replace(/0+$/,'');if(/\.\d$/.test(s))s+='0';if(/\.$/.test(s))s+='00';return s}
+// แถวในปีงบเดียวกันที่เชื่อมรายการในแผน (itemId) เดียวกันมากกว่า 1 แถว เช่น รายการที่แยกเป็นรายการย่อย
+function eqGroup(i){if(!i||!i.itemId)return null;const g=S.eq.items.filter(function(x){return x.fy===i.fy&&x.itemId===i.itemId});return g.length>1?g:null}
+function eqBlank(v){return v===null||v===undefined||v===''}
+// ยอดที่กรอกเองของทั้งกลุ่ม เทียบกับยอดตัดยอดของรายการในแผน
+function eqGroupInfo(i){const g=eqGroup(i);if(!g)return null;const used=r2(usedOf(i.itemId));
+  const entered=r2(sum(g,function(x){return (eqBlank(x.res.paidBudget)?0:num(x.res.paidBudget))+(eqBlank(x.res.paidOff)?0:num(x.res.paidOff))}));
+  return {rows:g,used:used,entered:entered,diff:r2(entered-used)}}
 function eqPaid(i){ // actual paid: manual value, else from linked plan item ledger
+  if(eqGroup(i)){ // กลุ่มหลายแถว: ใช้เฉพาะยอดที่กรอกเองใน (9)(10) ไม่ดึงยอดตัดยอดซ้ำให้ทุกแถว
+    return {pb:eqBlank(i.res.paidBudget)?0:num(i.res.paidBudget),po:eqBlank(i.res.paidOff)?0:num(i.res.paidOff),fromLedger:false,group:true}}
   const lb=i.itemId?usedOf(i.itemId):0;
   const pb=i.res.paidBudget!==null&&i.res.paidBudget!==undefined&&i.res.paidBudget!==''?num(i.res.paidBudget):(num(i.budget)>0||!num(i.offBudget)?lb:0);
   const po=i.res.paidOff!==null&&i.res.paidOff!==undefined&&i.res.paidOff!==''?num(i.res.paidOff):(!(num(i.budget)>0)&&num(i.offBudget)?lb:0);
@@ -1856,13 +1865,13 @@ function vEq(){
    <button class="btn" data-act="pullProj" data-t="eq">ดึงจากโครงการ</button><button class="btn pri" data-eact="new">+ เพิ่มรายการ</button></div>
   <p class="small muted">ใช้แบบรายงานแผนปฏิบัติการจัดซื้อจัดจ้าง และแบบรายงานผลการปฏิบัติตามแผน (แบบ สตง.) · รายการที่เชื่อมกับแผนปฏิบัติการ จะดึงยอดเบิกจ่ายจากหน้า "ตัดยอดการใช้งบ" ให้เอง</p>
   <div class="card">${its.length?`<div style="overflow-x:auto"><table class="t"><tr><th>ที่</th><th>งาน/โครงการ</th><th>รายการ</th><th>จำนวน</th><th>ลักษณะ / วิธี</th><th>ประกาศ · ลงนาม · ส่งมอบ (แผน)</th><th class="n">งบประมาณ</th><th class="n">เบิกจ่ายจริง</th><th>ผล</th><th></th></tr>
-   ${its.map((i,k)=>{const w=eqWarn(i);const p=paid[k];const op=eqOnPlan(i);return `<tr><td>${i.seq||k+1}</td><td class="small">${esc(i.projectName)}</td><td><span class="link" data-eact="edit" data-id="${i.id}">${esc(i.name)}</span>${i.itemId?' <span class="tag s-ok">เชื่อมแผน</span>':''}${w.length?`<div class="small" style="color:var(--warn)">${w.map(esc).join(' · ')}</div>`:''}</td>
+   ${its.map((i,k)=>{const w=eqWarn(i);const p=paid[k];const op=eqOnPlan(i);return `<tr><td>${i.seq||k+1}</td><td class="small">${esc(i.projectName)}</td><td><span class="link" data-eact="edit" data-id="${i.id}">${esc(i.name)}</span>${i.itemId?' <span class="tag s-ok">เชื่อมแผน</span>':''}${w.length?`<div class="small" style="color:var(--warn)">${w.map(esc).join(' · ')}</div>`:''}${eqGroupWarnHTML(i)}</td>
     <td class="small">${i.qty??''} ${esc(i.unit)}</td><td class="small">${i.nature==='cont'?'ผูกพันปีต่อไป':'เสร็จในปี'} · จัด${esc(i.kind)}<br>${esc(i.method||'–')} · spec ${esc(i.spec||'–')}</td>
     <td class="small">${thMonth(i.annMonth,1)} · ${thMonth(i.signMonth,1)} · ${thMonth(i.dlvMonth,1)}</td>
     <td class="n">${money(num(i.budget)+num(i.offBudget))}<div class="small muted">${mil(i.budget)}${num(i.offBudget)?' + นอกงบ '+mil(i.offBudget):''} ล้านบาท</div></td>
     <td class="n">${p.pb+p.po?money(p.pb+p.po):''}${p.fromLedger&&p.pb+p.po?'<div class="small muted">จากตัดยอด</div>':''}</td>
     <td>${op===null?'<span class="tag s-new">ยังไม่ส่งมอบ</span>':op?'<span class="tag s-signed">ตามแผน</span>':'<span class="tag s-cancel">ไม่ตามแผน</span>'}</td>
-    <td><button class="btn sm danger" data-eact="del" data-id="${i.id}">✕</button></td></tr>`}).join('')}
+    <td>${i.splitOf?`<button class="btn sm" data-eact="merge" data-id="${i.id}" title="รวมรายการย่อยกลับเป็นรายการเดียว">รวมกลับ</button> `:''}<button class="btn sm danger" data-eact="del" data-id="${i.id}">✕</button></td></tr>`}).join('')}
    <tr class="sum"><td></td><td colspan="5">รวม ${its.length} รายการ</td><td class="n">${money(tb+to)}</td><td class="n">${money(sum(paid,p=>p.pb+p.po))}</td><td colspan="2"></td></tr></table></div>`:'<div class="empty">ยังไม่มีรายการ กด "ดึงรายการจากแผนปฏิบัติการ" หรือ "+ เพิ่มรายการ"</div>'}</div>
   <div class="card"><h3 style="margin-top:0">ผู้ลงนามในแบบรายงาน</h3><div class="grid2">
    <div class="field"><label>ผู้จัดทำ (แบบแผน) ชื่อ</label><input type="text" data-ef="maker.name" value="${esc(f.maker.name)}" list="staffList" data-posto='[data-ef="maker.pos"]'></div>
@@ -1905,13 +1914,115 @@ function eqEdit(i){
     <div class="field"><label>(6) ประกาศ/ประกวดราคา (วันที่)</label><input type="date" data-exr="annDate" value="${x.res.annDate||''}"></div>
     <div class="field"><label>(7) ลงนามในสัญญา (วันที่)</label><input type="date" data-exr="signDate" value="${x.res.signDate||''}"></div>
     <div class="field"><label>(8) การส่งมอบ (วันที่)</label><input type="date" data-exr="dlvDate" value="${x.res.dlvDate||''}"></div>
-    <div class="field"><label>(9) เบิกจ่ายเงินงบประมาณ (บาท) — เว้นว่าง = ใช้ยอดจากตัดยอด</label><input type="text" inputmode="decimal" class="money" data-exr="paidBudget" value="${mv(x.res.paidBudget??'')}" placeholder="${x.itemId?money(usedOf(x.itemId)):''}"></div>
-    <div class="field"><label>(10) เบิกจ่ายเงินนอกงบ/เงินสมทบ (บาท)</label><input type="text" inputmode="decimal" class="money" data-exr="paidOff" value="${mv(x.res.paidOff??'')}"></div>
+    <div class="field"><label>(9) เบิกจ่ายเงินงบประมาณ (บาท) — เว้นว่าง = ใช้ยอดจากตัดยอด</label><input type="text" inputmode="decimal" class="money" data-exr="paidBudget" value="${mv(x.res.paidBudget??'')}" placeholder="${eqPaidPh(x)}"></div>
+    <div class="field"><label>(10) เบิกจ่ายเงินนอกงบ/เงินสมทบ (บาท)</label><input type="text" inputmode="decimal" class="money" data-exr="paidOff" value="${mv(x.res.paidOff??'')}" placeholder="${eqGroup(x)?esc(eqPaidPh(x)):''}"></div>
     <div class="field"><label>(11)(12) เป็นไปตามแผน</label><select data-exr="onPlan"><option value="auto" ${x.res.onPlan==='auto'?'selected':''}>ให้ระบบพิจารณา (ส่งมอบไม่เกินเดือนในแผน และจ่ายไม่เกินงบ)</option><option value="yes" ${x.res.onPlan==='yes'?'selected':''}>เป็นไปตามแผน</option><option value="no" ${x.res.onPlan==='no'?'selected':''}>ไม่เป็นไปตามแผน</option></select></div>
     <div class="field" style="grid-column:1/-1"><label>(13) หมายเหตุ / สาเหตุที่ไม่เป็นไปตามแผน ผลกระทบ และวิธีการแก้ไข</label><textarea rows="2" data-exr="note">${esc(x.res.note)}</textarea></div>
    </div></div>
-  <div class="mf"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-eact="save">บันทึก</button></div></div></div>`;
+  <div class="mf">${MD.isNew?'':`<button class="btn" data-eact="split" data-id="${esc(x.id)}" style="margin-right:auto" title="แยกรายการนี้เป็นหลายรายการย่อย">แยกรายการ</button>`}<button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-eact="save">บันทึก</button></div></div></div>`;
 }
+function eqPaidPh(x){if(eqGroup(x))return 'ยอดตัดยอดรวมของกลุ่ม '+money(usedOf(x.itemId))+' บาท';return x.itemId?money(usedOf(x.itemId)):''}
+function eqGroupWarnHTML(i){const g=eqGroupInfo(i);if(!g)return '';
+  const base='<div class="small muted">กลุ่มเดียวกัน '+g.rows.length+' แถว · ยอดตัดยอดรวม '+money(g.used)+' บาท — กรอกยอดเบิกจ่ายของแต่ละแถวเอง</div>';
+  return Math.abs(g.diff)>0.004?base+'<div class="small" style="color:var(--bad,#c0362c)">ยอดเบิกจ่ายที่กรอกของกลุ่มรวม '+money(g.entered)+' บาท ไม่เท่ายอดตัดยอด '+money(g.used)+' บาท (ต่าง '+money(Math.abs(g.diff))+' บาท)</div>':base}
+
+/* ---------- แยกรายการ / รวมรายการกลับ ---------- */
+function eqSplitGuess(name){const m=String(name||'').match(/(\d+)\s*รายการ/);const n=m?parseInt(m[1],10):2;return n>=2&&n<=50?n:2}
+function eqSplitOpen(id){
+  const o=S.eq.items.find(function(x){return x.id===id});if(!o)return;
+  const n=eqSplitGuess(o.name),rows=[];for(let k=0;k<n;k++)rows.push({name:'',qty:'1',unit:o.unit||'',budget:'',offBudget:''});
+  MD={type:'eqsplit',id:id,rows:rows,step:'edit',ack:false};eqSplitRender();
+}
+function eqSplitRead(){if(!MD||MD.type!=='eqsplit'||MD.step!=='edit')return;
+  document.querySelectorAll('#modal [data-sp]').forEach(function(el){const k=+el.dataset.k;if(MD.rows[k])MD.rows[k][el.dataset.sp]=el.value})}
+function eqSplitTotals(){const o=S.eq.items.find(function(x){return x.id===MD.id});
+  const tb=r2(sum(MD.rows,function(r){return num(r.budget)})),to=r2(sum(MD.rows,function(r){return num(r.offBudget)}));
+  return {o:o,tb:tb,to:to,db:r2(tb-num(o.budget)),dof:r2(to-num(o.offBudget))}}
+function eqSplitDiffHTML(T){let h='';
+  if(Math.abs(T.db)>0.004)h+='<div style="color:var(--bad,#c0362c);font-weight:600">งบประมาณรวม ต่างจากงบเดิม '+money(Math.abs(T.db))+' บาท ('+(T.db>0?'มากกว่า':'น้อยกว่า')+')</div>';
+  if(Math.abs(T.dof)>0.004)h+='<div style="color:var(--bad,#c0362c);font-weight:600">เงินนอกงบรวม ต่างจากเงินนอกงบเดิม '+money(Math.abs(T.dof))+' บาท ('+(T.dof>0?'มากกว่า':'น้อยกว่า')+')</div>';
+  return h}
+function eqSplitRender(){
+  const T=eqSplitTotals(),o=T.o,M=document.getElementById('modal');
+  const head='<div class="modal-back"><div class="modal"><div class="mh"><h3>แยกรายการ · ปีงบ '+FY+'</h3><button class="btn sm" data-act="close">ปิด</button></div><div class="mb">'+
+    '<p>รายการเดิม: <b id="spOrigName"></b> · '+esc(String(o.qty===null||o.qty===undefined?'':o.qty))+' '+esc(o.unit)+' · งบประมาณ <b>'+money(num(o.budget))+'</b> บาท'+(num(o.offBudget)?' · เงินนอกงบ <b>'+money(num(o.offBudget))+'</b> บาท':'')+'</p>'+
+    '<p class="small muted">รายการย่อยจะใช้ข้อมูลโครงการ ลักษณะงาน วิธีการ เดือนตามแผน หมายเหตุ และการเชื่อมแผนปฏิบัติการเดียวกับรายการเดิม · ไม่แก้รายการในโครงการ</p>';
+  if(MD.step==='edit'){
+    M.innerHTML=head+'<div style="overflow-x:auto"><table class="t"><tr><th>ที่</th><th>ชื่อรายการย่อย</th><th>จำนวน</th><th>หน่วยนับ</th><th class="n">งบประมาณ (บาท)</th><th class="n">เงินนอกงบ (บาท)</th><th></th></tr>'+
+      MD.rows.map(function(r,k){return '<tr><td>'+(k+1)+'</td><td><input type="text" data-sp="name" data-k="'+k+'" value="'+esc(r.name)+'" style="min-width:260px"></td><td><input type="number" step="any" data-sp="qty" data-k="'+k+'" value="'+esc(r.qty)+'" style="width:70px"></td><td><input type="text" data-sp="unit" data-k="'+k+'" value="'+esc(r.unit)+'" list="unitListG" style="width:80px"></td><td><input type="text" inputmode="decimal" class="money" data-sp="budget" data-k="'+k+'" value="'+esc(r.budget)+'" style="width:120px"></td><td><input type="text" inputmode="decimal" class="money" data-sp="offBudget" data-k="'+k+'" value="'+esc(r.offBudget)+'" style="width:110px"></td><td><button class="btn sm danger" data-eact="spDel" data-k="'+k+'" '+(MD.rows.length<=2?'disabled':'')+' title="ลบแถว">✕</button></td></tr>'}).join('')+
+      '<tr class="sum"><td></td><td colspan="3">รวม '+MD.rows.length+' รายการย่อย</td><td class="n" id="spTb">'+money(T.tb)+'</td><td class="n" id="spTo">'+money(T.to)+'</td><td></td></tr></table></div>'+
+      '<button class="btn sm" data-eact="spAdd">+ เพิ่มแถว</button><div id="spDiff" style="margin-top:8px">'+eqSplitDiffHTML(T)+'</div><div id="spMsg" style="color:var(--bad,#c0362c);margin-top:6px;min-height:1.2em"></div></div>'+
+      '<div class="mf"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-eact="spCheck">ตรวจสอบก่อนบันทึก</button></div></div></div>';
+  } else {
+    const its=eqItems(),pos=its.findIndex(function(x){return x.id===o.id}),s0=o.seq||pos+1;
+    const diff=eqSplitDiffHTML(T);
+    M.innerHTML=head+'<h3>สรุปก่อนบันทึก</h3><p>แทนที่รายการเดิม ด้วยรายการย่อย <b>'+MD.rows.length+' รายการ</b> (ลำดับที่ '+s0+'–'+(s0+MD.rows.length-1)+') รายการถัดไปเลื่อนลำดับ +'+(MD.rows.length-1)+'</p>'+
+      '<table class="t"><tr><th>ที่</th><th>รายการ</th><th>จำนวน</th><th class="n">งบประมาณ</th><th class="n">เงินนอกงบ</th></tr>'+
+      MD.rows.map(function(r,k){return '<tr><td>'+(s0+k)+'</td><td class="spName"></td><td class="spQty"></td><td class="n">'+money(num(r.budget))+'</td><td class="n">'+(num(r.offBudget)?money(num(r.offBudget)):'')+'</td></tr>'}).join('')+
+      '<tr class="sum"><td></td><td colspan="2">รวม</td><td class="n">'+money(T.tb)+'</td><td class="n">'+money(T.to)+'</td></tr></table>'+
+      '<p class="small">งบเดิม '+money(num(o.budget))+' บาท'+(num(o.offBudget)?' · เงินนอกงบเดิม '+money(num(o.offBudget))+' บาท':'')+'</p>'+
+      (diff?diff+'<label class="row small" style="gap:6px;margin-top:6px"><input type="checkbox" id="spAck" '+(MD.ack?'checked':'')+'> ยืนยันว่าตรวจแล้ว ยอดรวมรายการย่อยต่างจากงบเดิมได้</label>':'<div style="color:var(--ok,#0F8C6B)">ยอดรวมเท่างบเดิม</div>')+
+      '<div id="spMsg" style="color:var(--bad,#c0362c);margin-top:6px;min-height:1.2em"></div></div>'+
+      '<div class="mf"><button class="btn" data-eact="spBack">กลับไปแก้</button><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-eact="spDo" id="spDoBtn">ยืนยันแยกรายการ</button></div></div></div>';
+    const nm=M.querySelectorAll('.spName'),qt=M.querySelectorAll('.spQty');
+    MD.rows.forEach(function(r,k){nm[k].textContent=r.name;qt[k].textContent=(r.qty===''?'':r.qty)+' '+r.unit});
+  }
+  document.getElementById('spOrigName').textContent=o.name;
+}
+function eqSplitLive(){eqSplitRead();const T=eqSplitTotals();const a=document.getElementById('spTb'),b=document.getElementById('spTo'),d=document.getElementById('spDiff');
+  if(a)a.textContent=money(T.tb);if(b)b.textContent=money(T.to);if(d)d.innerHTML=eqSplitDiffHTML(T)}
+function eqSplitCheck(){eqSplitRead();const bad=[];
+  MD.rows.forEach(function(r,k){r.name=String(r.name||'').trim();if(!r.name)bad.push('แถว '+(k+1)+' ยังไม่มีชื่อรายการ');
+    if(r.qty!==''&&!(num(r.qty)>0))bad.push('แถว '+(k+1)+' จำนวนไม่ถูกต้อง');
+    ['budget','offBudget'].forEach(function(f){if(String(r[f]).trim()!==''&&!isFinite(Number(String(r[f]).replace(/,/g,''))))bad.push('แถว '+(k+1)+' ยอดเงินไม่ถูกต้อง')})});
+  if(MD.rows.length<2)bad.push('ต้องมีอย่างน้อย 2 รายการย่อย');
+  if(bad.length){document.getElementById('spMsg').textContent=bad.join(' · ');return}
+  MD.step='confirm';MD.ack=false;eqSplitRender()}
+function eqSplitDo(){
+  const T=eqSplitTotals(),o=T.o;if(!o){closeModal();return}
+  if((Math.abs(T.db)>0.004||Math.abs(T.dof)>0.004)){const ck=document.getElementById('spAck');if(!ck||!ck.checked){document.getElementById('spMsg').textContent='ยอดรวมต่างจากงบเดิม — ติ๊ก "ยืนยันว่าตรวจแล้ว" ก่อนบันทึก';return}}
+  const its=eqItems(o.fy),pos=its.findIndex(function(x){return x.id===o.id}),s0=o.seq||pos+1,n=MD.rows.length;
+  its.forEach(function(x){if(x.id!==o.id&&(x.seq||0)>s0)x.seq=x.seq+(n-1)});
+  const keep=['projectName','nature','kind','method','spec','annMonth','signMonth','dlvMonth','note','itemId'];
+  const subs=MD.rows.map(function(r,k){const x={id:uid('eq'),fy:o.fy,seq:s0+k};keep.forEach(function(f){x[f]=o[f]===undefined?'':o[f]});
+    x.name=r.name;x.qty=r.qty===''?null:num(r.qty);x.unit=r.unit;x.budget=String(r.budget).trim()===''?null:r2(num(r.budget));x.offBudget=String(r.offBudget).trim()===''?null:r2(num(r.offBudget));
+    const rs=JSON.parse(JSON.stringify(o.res||{}));rs.paidBudget=null;rs.paidOff=null;x.res=rs;
+    x.splitOf=o.id;x.splitName=o.name;x.splitQty=o.qty===undefined?null:o.qty;x.splitUnit=o.unit||'';return x});
+  const at=S.eq.items.indexOf(o);S.eq.items.splice.apply(S.eq.items,[at,1].concat(subs));
+  save();closeModal();render();toast('แยกเป็น '+n+' รายการแล้ว')}
+function eqMergeOpen(id){
+  const a=S.eq.items.find(function(x){return x.id===id});if(!a||!a.splitOf)return;
+  const g=eqItems(a.fy).filter(function(x){return x.splitOf===a.splitOf});
+  const tb=r2(sum(g,function(x){return num(x.budget)})),to=r2(sum(g,function(x){return num(x.offBudget)}));
+  MD={type:'eqmerge',splitOf:a.splitOf,fy:a.fy};
+  const M=document.getElementById('modal');
+  M.innerHTML='<div class="modal-back"><div class="modal"><div class="mh"><h3>รวมรายการกลับเป็นรายการเดียว</h3><button class="btn sm" data-act="close">ปิด</button></div><div class="mb">'+
+    '<p>รวมรายการย่อย <b>'+g.length+' รายการ</b> กลับเป็นรายการเดียว (งบ = ผลรวม) รายการถัดไปเลื่อนลำดับตาม</p><ul id="mgList">'+g.map(function(){return '<li></li>'}).join('')+'</ul>'+
+    '<div class="grid2"><div class="field" style="grid-column:1/-1"><label>ชื่อรายการ</label><textarea rows="2" id="mgName"></textarea></div>'+
+    '<div class="field"><label>จำนวน</label><input type="number" step="any" id="mgQty"></div><div class="field"><label>หน่วยนับ</label><input type="text" id="mgUnit" list="unitListG"></div></div>'+
+    '<p>งบประมาณรวม <b>'+money(tb)+'</b> บาท'+(to?' · เงินนอกงบรวม <b>'+money(to)+'</b> บาท':'')+'</p><div id="mgMsg" style="color:var(--bad,#c0362c);min-height:1.2em"></div></div>'+
+    '<div class="mf"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-eact="mergeDo">ยืนยันรวมรายการ</button></div></div></div>';
+  const li=M.querySelectorAll('#mgList li');g.forEach(function(x,k){li[k].textContent=(x.seq||'')+'. '+x.name+' · '+money(num(x.budget))+' บาท'});
+  document.getElementById('mgName').value=a.splitName||g[0].name;
+  document.getElementById('mgQty').value=a.splitQty===null||a.splitQty===undefined?'':a.splitQty;
+  document.getElementById('mgUnit').value=a.splitUnit||g[0].unit||'';
+}
+function eqMergeDo(){
+  const name=document.getElementById('mgName').value.trim();if(!name){document.getElementById('mgMsg').textContent='ใส่ชื่อรายการ';return}
+  const qv=document.getElementById('mgQty').value,unit=document.getElementById('mgUnit').value;
+  const its=eqItems(MD.fy),g=its.filter(function(x){return x.splitOf===MD.splitOf});if(g.length<1){closeModal();return}
+  const f=g[0],s0=f.seq||its.indexOf(f)+1,sub=function(a){return r2(sum(g,function(x){return num(x[a])}))};
+  const anyN=function(a){return g.some(function(x){return !eqBlank(x[a])})},anyR=function(a){return g.some(function(x){return !eqBlank(x.res[a])})};
+  const m=JSON.parse(JSON.stringify(f));
+  m.id=MD.splitOf;m.seq=s0;m.name=name;m.qty=qv===''?null:num(qv);m.unit=unit;
+  m.budget=anyN('budget')?sub('budget'):null;m.offBudget=anyN('offBudget')?sub('offBudget'):null;
+  m.res.paidBudget=anyR('paidBudget')?r2(sum(g,function(x){return eqBlank(x.res.paidBudget)?0:num(x.res.paidBudget)})):null;
+  m.res.paidOff=anyR('paidOff')?r2(sum(g,function(x){return eqBlank(x.res.paidOff)?0:num(x.res.paidOff)})):null;
+  delete m.splitOf;delete m.splitName;delete m.splitQty;delete m.splitUnit;
+  const ids=g.map(function(x){return x.id});
+  its.forEach(function(x){if(ids.indexOf(x.id)<0&&(x.seq||0)>s0){const before=g.filter(function(y){return y!==f&&(y.seq||0)<x.seq}).length;x.seq=x.seq-before}});
+  const at=S.eq.items.indexOf(f);S.eq.items[at]=m;S.eq.items=S.eq.items.filter(function(x){return x===m||ids.indexOf(x.id)<0});
+  save();closeModal();render();toast('รวมเป็นรายการเดียวแล้ว')}
 function eqReadModal(){
   const x=MD.x;const m=document.getElementById('modal');
   m.querySelectorAll('[data-ex]').forEach(el=>{const f=el.dataset.ex;let v=el.value;if(['seq','qty','budget','offBudget'].includes(f))v=v===''?null:num(v);x[f]=v});
@@ -2011,11 +2122,17 @@ document.addEventListener('click',e=>{
     del:()=>{if(!confirm('ลบรายการนี้?'))return;S.eq.items=S.eq.items.filter(x=>x.id!==id);save();render()},
     save:()=>{eqReadModal();const x=MD.x;if(!x.name.trim()){toast('ใส่ชื่อรายการ');return}const k=S.eq.items.findIndex(i=>i.id===x.id);if(k>=0)S.eq.items[k]=x;else S.eq.items.push(x);save();closeModal();render();toast('บันทึกแล้ว')},
     pull:()=>eqPull(),pullDo:()=>eqPullDo(),
+    split:()=>eqSplitOpen(id),
+    spAdd:()=>{eqSplitRead();MD.rows.push({name:'',qty:'1',unit:MD.rows.length?MD.rows[MD.rows.length-1].unit:'',budget:'',offBudget:''});eqSplitRender()},
+    spDel:()=>{eqSplitRead();if(MD.rows.length>2){MD.rows.splice(+t.dataset.k,1);eqSplitRender()}},
+    spCheck:()=>eqSplitCheck(),spBack:()=>{MD.step='edit';eqSplitRender()},spDo:()=>eqSplitDo(),
+    merge:()=>eqMergeOpen(id),mergeDo:()=>eqMergeDo(),
     prPlan:()=>doPrint(eqPlanHTML(),true),prRes:()=>doPrint(eqResHTML(),true),xls:()=>eqXlsx(),
     docPlan:()=>downloadDocHTML(eqPlanHTML(),`แบบรายงานแผนครุภัณฑ์_${FY}.doc`,true),docRes:()=>downloadDocHTML(eqResHTML(),`แบบรายงานผลแผนครุภัณฑ์_${FY}.doc`,true),
   };
   if(A[a]){e.preventDefault();A[a]()}
 });
+document.addEventListener('input',function(e){if(e.target.dataset&&e.target.dataset.sp&&MD&&MD.type==='eqsplit')eqSplitLive()});
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.ef){const [a,b]=t.dataset.ef.split('.');eqFy()[a][b]=t.value;save();return}
