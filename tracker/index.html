@@ -349,7 +349,7 @@ const CLOUD=(()=>{
     const baseIds=new Set((baseO.tasks||[]).map(t=>t.id)), mineIds=new Set((mine.tasks||[]).map(t=>t.id));
     baseIds.forEach(id=>{ if(!mineIds.has(id)) map.delete(id); }); // เราลบงานนี้
     out.tasks=[...map.values()];
-    ['statuses','projects','users','fiscalYears','tagList','titleList','siteText'].forEach(k=>{
+    ['statuses','projects','users','fiscalYears','tagList','titleList','siteText','holidays','dueRule'].forEach(k=>{
       if(JSON.stringify(mine[k])!==JSON.stringify(baseO[k])) out[k]=mine[k]; });
     const seen=new Set(); out.history=[...(mine.history||[]),...(theirs.history||[])].filter(h=>{ const s=JSON.stringify(h); if(seen.has(s)) return false; seen.add(s); return true; });
     return out;
@@ -696,12 +696,62 @@ function statusColor(statusId){
 
 function priorityBadgeClass(p){ return p==='สูง' ? 'badge-high' : p==='กลาง' ? 'badge-mid' : 'badge-low'; }
 
-function dueState(task){
-  if(isFinalStatus(task.currentStatusId) || !task.dueDate) return null;
-  const d = daysBetween(todayStr(), task.dueDate);
-  if(d < 0) return 'overdue';
-  if(d <= 5) return 'soon';
-  return null;
+/* ===== กำหนดส่ง =====
+   ยังไม่มีวันที่ "ตรวจรับพัสดุ" → เทียบกำหนดส่ง (dueDate) แบบเดิม (เกินกำหนด / เหลือ ≤ 5 วัน)
+   มีวันที่ "ตรวจรับพัสดุ" แล้ว → ต้องมีวันที่ "ส่งเบิกจ่ายเงิน" ภายใน วันตรวจรับ + 5 วันทำการ
+   (วันทำการ = เว้นเสาร์-อาทิตย์ และวันหยุดราชการในตั้งค่า) · คำนวณอย่างเดียว ไม่แก้ข้อมูลงาน */
+const PAY_WORKDAYS = 5, PAY_SOON_WORKDAYS = 2;
+// วันหยุดราชการปีงบประมาณ 2570 (ต.ค. 2569 – ก.ย. 2570) ที่วันที่แน่นอน · วันหยุดทางจันทรคติ วันพืชมงคล และวันหยุดพิเศษ ให้ผู้ดูแลเพิ่มเองเมื่อประกาศ
+const DEFAULT_HOLIDAYS = [
+  {date:'2026-10-13', name:'วันคล้ายวันสวรรคต ร.9'}, {date:'2026-10-23', name:'วันปิยมหาราช'},
+  {date:'2026-12-05', name:'วันพ่อแห่งชาติ'}, {date:'2026-12-07', name:'ชดเชยวันพ่อแห่งชาติ'}, {date:'2026-12-10', name:'วันรัฐธรรมนูญ'},
+  {date:'2026-12-31', name:'วันสิ้นปี'}, {date:'2027-01-01', name:'วันขึ้นปีใหม่'}, {date:'2027-04-06', name:'วันจักรี'},
+  {date:'2027-04-13', name:'วันสงกรานต์'}, {date:'2027-04-14', name:'วันสงกรานต์'}, {date:'2027-04-15', name:'วันสงกรานต์'},
+  {date:'2027-05-04', name:'วันฉัตรมงคล'}, {date:'2027-06-03', name:'วันเฉลิมพระชนมพรรษาสมเด็จพระราชินี'},
+  {date:'2027-07-28', name:'วันเฉลิมพระชนมพรรษา ร.10'}, {date:'2027-08-12', name:'วันแม่แห่งชาติ'}
+];
+function holidayList(){ return (Array.isArray(DATA.holidays) ? DATA.holidays : DEFAULT_HOLIDAYS).slice().sort((a,b)=>a.date.localeCompare(b.date)); }
+function holidaySet(){ return new Set(holidayList().map(h=>h.date)); }
+function ymdUTC(str){ const m=String(str||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2]-1, +m[3]) : NaN; }
+function ymdStr(ms){ return new Date(ms).toISOString().slice(0,10); }
+function isWorkday(str, hs){ const ms=ymdUTC(str); if(isNaN(ms)) return false; const w=new Date(ms).getUTCDay(); return w!==0 && w!==6 && !(hs||holidaySet()).has(str); }
+// วันทำการที่ n นับจากวันถัดไปของ start
+function addWorkdays(start, n, hs){ hs=hs||holidaySet(); let ms=ymdUTC(start); if(isNaN(ms)) return ''; let k=0, guard=0; while(k<n && guard++<400){ ms+=86400000; if(isWorkday(ymdStr(ms),hs)) k++; } return ymdStr(ms); }
+// จำนวนวันทำการในช่วง (a, b] — ถ้า b ≤ a ได้ 0
+function workdaysBetween(a, b, hs){ hs=hs||holidaySet(); let ms=ymdUTC(a); const end=ymdUTC(b); if(isNaN(ms)||isNaN(end)) return 0; let k=0, guard=0; while(ms<end && guard++<4000){ ms+=86400000; if(isWorkday(ymdStr(ms),hs)) k++; } return k; }
+// สถานะ "ตรวจรับพัสดุ" / "ส่งเบิกจ่ายเงิน": ใช้ที่เลือกไว้ในตั้งค่า ถ้าไม่ได้เลือก (หรือถูกลบ) หาจากชื่อ
+function dueRuleStatusIds(){
+  const r = DATA.dueRule || {}, byName = n => (DATA.statuses.find(s=>String(s.name).trim()===n)||{}).id || '';
+  return { inspect: (r.inspectStatusId && statusById(r.inspectStatusId)) ? r.inspectStatusId : byName('ตรวจรับพัสดุ'),
+           pay: (r.payStatusId && statusById(r.payStatusId)) ? r.payStatusId : byName('ส่งเบิกจ่ายเงิน') };
+}
+function inspectDateOf(t){ const id=dueRuleStatusIds().inspect; return id && t.statusDates ? (t.statusDates[id]||'') : ''; }
+/* { state:'overdue'|'soon'|null, phase:'before'|'after', days, deadline, lateDays } */
+function dueInfo(task){
+  const ids = dueRuleStatusIds(), sd = task.statusDates || {}, insp = ids.inspect ? sd[ids.inspect] : '';
+  if(!insp){
+    if(isFinalStatus(task.currentStatusId) || !task.dueDate) return { state:null, phase:'before' };
+    const d = daysBetween(todayStr(), task.dueDate);
+    return { state: d < 0 ? 'overdue' : d <= 5 ? 'soon' : null, phase:'before', days: d < 0 ? -d : d };
+  }
+  const hs = holidaySet(), deadline = addWorkdays(insp, PAY_WORKDAYS, hs), pay = ids.pay ? sd[ids.pay] : '', today = todayStr();
+  if(pay) return { state:null, phase:'after', deadline, inspect: insp, pay, lateDays: pay > deadline ? workdaysBetween(deadline, pay, hs) : 0 };
+  if(isFinalStatus(task.currentStatusId)) return { state:null, phase:'after', deadline, inspect: insp };
+  if(today > deadline) return { state:'overdue', phase:'after', deadline, inspect: insp, days: workdaysBetween(deadline, today, hs) };
+  const remain = workdaysBetween(today, deadline, hs);
+  return { state: remain <= PAY_SOON_WORKDAYS ? 'soon' : null, phase:'after', deadline, inspect: insp, days: remain };
+}
+function dueState(task){ return dueInfo(task).state; }
+function dueTagHtml(t){
+  const x = dueInfo(t);
+  if(x.phase==='after'){
+    if(x.state==='overdue') return `<div class="due-tag overdue">ส่งเบิกจ่ายเกิน 5 วันทำการหลังตรวจรับ ${x.days} วันทำการ</div>`;
+    if(x.state==='soon') return `<div class="due-tag soon">ส่งเบิกจ่ายภายใน ${x.deadline} (เหลือ ${x.days} วันทำการ)</div>`;
+    return '';
+  }
+  if(x.state==='overdue') return `<div class="due-tag overdue">เกินกำหนด ${x.days} วัน</div>`;
+  if(x.state==='soon') return `<div class="due-tag soon">เหลือ ${x.days} วัน</div>`;
+  return '';
 }
 
 function populateSelect(sel, items){
@@ -833,7 +883,8 @@ function getFilteredTasks(){
     if(filters.due){
       const ds = dueState(t);
       if(filters.due==='done' && !isFinalStatus(t.currentStatusId)) return false;
-      if(filters.due!=='done' && filters.due!==(ds||'') ) return false;
+      if(filters.due==='inspected' && !inspectDateOf(t)) return false;
+      if(filters.due!=='done' && filters.due!=='inspected' && filters.due!==(ds||'') ) return false;
     }
     return true;
   });
@@ -860,8 +911,9 @@ function renderFilters(){
     <div class="f-item"><label>กำหนดส่ง</label><select onchange="filters.due=this.value; renderAll()">
       <option value="">ทั้งหมด</option>
       <option value="overdue" ${filters.due==='overdue'?'selected':''}>เกินกำหนด</option>
-      <option value="soon" ${filters.due==='soon'?'selected':''}>ใกล้ครบกำหนด (≤5 วัน)</option>
+      <option value="soon" ${filters.due==='soon'?'selected':''}>ใกล้ครบกำหนด</option>
       <option value="done" ${filters.due==='done'?'selected':''}>เสร็จสิ้นแล้ว</option>
+      <option value="inspected" ${filters.due==='inspected'?'selected':''}>ตรวจรับแล้ว</option>
     </select></div>
     <div class="f-item"><label>แท็ก</label><select onchange="filters.tag=this.value; renderAll()">
       <option value="">ทั้งหมด</option>${allTags.map(t=>`<option value="${t}" ${filters.tag===t?'selected':''}>${t}</option>`).join('')}</select></div>
@@ -891,12 +943,16 @@ function backupReminderHtml(){
 }
 function renderAlerts(){
   const el = document.getElementById('alertBanners');
-  const overdue = DATA.tasks.filter(t=>dueState(t)==='overdue');
-  const soon = DATA.tasks.filter(t=>dueState(t)==='soon');
+  const info = DATA.tasks.map(t=>({t, x:dueInfo(t)}));
+  const pick = (st,ph)=>info.filter(o=>o.x.state===st && o.x.phase===ph);
+  const names = arr=>arr.map(o=>escapeHtml(o.t.title)).join(', ');
+  const ob = pick('overdue','before'), oa = pick('overdue','after'), sb = pick('soon','before'), sa = pick('soon','after');
   let html = '';
   html += backupReminderHtml();
-  if(overdue.length) html += `<div class="banner danger"><span>⚠</span><div><b>เกินกำหนดส่ง ${overdue.length} งาน</b> — ${overdue.map(t=>t.title).join(', ')}</div></div>`;
-  if(soon.length) html += `<div class="banner warn"><span>⏰</span><div><b>ใกล้ครบกำหนดภายใน 5 วัน ${soon.length} งาน</b> — ${soon.map(t=>t.title).join(', ')}</div></div>`;
+  if(ob.length) html += `<div class="banner danger"><span>⚠</span><div><b>เกินกำหนดส่ง (ก่อนตรวจรับ) ${ob.length} งาน</b> — ${names(ob)}</div></div>`;
+  if(oa.length) html += `<div class="banner danger"><span>⚠</span><div><b>ตรวจรับแล้วแต่ยังไม่ส่งเบิกจ่าย เกิน 5 วันทำการ ${oa.length} งาน</b> — ${oa.map(o=>escapeHtml(o.t.title)+' (เกิน '+o.x.days+' วันทำการ)').join(', ')}</div></div>`;
+  if(sb.length) html += `<div class="banner warn"><span>⏰</span><div><b>ใกล้ครบกำหนดส่งภายใน 5 วัน (ก่อนตรวจรับ) ${sb.length} งาน</b> — ${names(sb)}</div></div>`;
+  if(sa.length) html += `<div class="banner warn"><span>⏰</span><div><b>ต้องส่งเบิกจ่ายภายใน 5 วันทำการหลังตรวจรับ (เหลือ ≤ ${PAY_SOON_WORKDAYS} วันทำการ) ${sa.length} งาน</b> — ${sa.map(o=>escapeHtml(o.t.title)+' (ภายใน '+o.x.deadline+')').join(', ')}</div></div>`;
   el.innerHTML = html;
 }
 
@@ -906,8 +962,9 @@ function renderStatGrid(){
   const done = tasks.filter(t=>isFinalStatus(t.currentStatusId));
   const overdue = tasks.filter(t=>dueState(t)==='overdue').length;
   const soon = tasks.filter(t=>dueState(t)==='soon').length;
-  const durations = done.map(t=>{
-    const start = t.receivedDate; const end = t.statusDates[t.currentStatusId];
+  // เฉลี่ยวันจากวันที่รับงาน ถึงวันที่ "ตรวจรับพัสดุ" ของงานที่มีวันตรวจรับแล้ว
+  const durations = tasks.map(t=>{
+    const start = t.receivedDate, end = inspectDateOf(t);
     return (start && end) ? daysBetween(start,end) : null;
   }).filter(d=>d!==null);
   const avgDur = durations.length ? Math.round(durations.reduce((a,b)=>a+b,0)/durations.length) : null;
@@ -917,13 +974,14 @@ function renderStatGrid(){
     <div class="stat" onclick="statCardClick('done')" title="ดูรายชื่องานที่เสร็จสิ้นแล้ว"><div class="n">${done.length}</div><div class="l">เสร็จสิ้นแล้ว</div></div>
     <div class="stat" onclick="statCardClick('overdue')" title="ดูรายชื่องานที่เกินกำหนด"><div class="n" style="color:${overdue>0?'var(--red)':'var(--ink)'}">${overdue}</div><div class="l">เกินกำหนด</div></div>
     <div class="stat" onclick="statCardClick('soon')" title="ดูรายชื่องานที่ใกล้ครบกำหนด"><div class="n" style="color:${soon>0?'var(--amber)':'var(--ink)'}">${soon}</div><div class="l">ใกล้ครบกำหนด</div></div>
-    <div class="stat" onclick="statCardClick('done')" title="ดูรายชื่องานที่ใช้คำนวณค่าเฉลี่ย"><div class="n">${avgDur!==null?avgDur:'-'}</div><div class="l">เฉลี่ยวัน/งาน (เสร็จแล้ว)</div></div>
+    <div class="stat" onclick="statCardClick('inspected')" title="ดูรายชื่องานที่ใช้คำนวณค่าเฉลี่ย (งานที่ตรวจรับแล้ว)"><div class="n">${avgDur!==null?avgDur:'-'}</div><div class="l">เฉลี่ยวัน/งาน (ถึงตรวจรับ)</div></div>
     <div class="stat" onclick="statCardClick('amount')" title="ดูรายละเอียดยอดเงินในรายงาน"><div class="n" style="font-size:16px;">${fmtMoney(totalAmount)}</div><div class="l">ยอดเงินรวม (บาท)</div></div>
   `;
 }
 function statCardClick(kind){
   filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:'', fiscalYear:'', q:'' };
   if(kind==='done') filters.due = 'done';
+  else if(kind==='inspected') filters.due = 'inspected';
   else if(kind==='overdue') filters.due = 'overdue';
   else if(kind==='soon') filters.due = 'soon';
   if(kind==='amount'){
@@ -944,8 +1002,7 @@ function renderTaskTable(){
     const proj = projectById(t.projectId), user = userById(t.assigneeId), st = statusById(t.currentStatusId);
     const ds = dueState(t);
     const rowClass = ds==='overdue' ? 'overdue' : ds==='soon' ? 'soon' : '';
-    const dueTag = ds==='overdue' ? `<div class="due-tag overdue">เกินกำหนด ${Math.abs(daysBetween(todayStr(),t.dueDate))} วัน</div>`
-      : ds==='soon' ? `<div class="due-tag soon">เหลือ ${daysBetween(todayStr(),t.dueDate)} วัน</div>` : '';
+    const dueTag = dueTagHtml(t);
     return `<tr class="${rowClass}">
       <td><div class="title-cell">${t.title}</div><div class="docnum">${t.docNumber||'-'}</div></td>
       <td>${proj?proj.name:'-'}</td>
@@ -1009,7 +1066,7 @@ function renderReportBody(){
     const normal = tasks.length - overdue - soon - done;
     el.innerHTML = barList([
       {label:'เกินกำหนด', count:overdue, color:'#C0362C'},
-      {label:'ใกล้ครบกำหนด (≤5 วัน)', count:soon, color:'#B4740E'},
+      {label:'ใกล้ครบกำหนด', count:soon, color:'#B4740E'},
       {label:'ปกติ', count:normal, color:'#2647D9'},
       {label:'เสร็จสิ้นแล้ว', count:done, color:'#0F8C6B'},
     ]);
@@ -1074,7 +1131,7 @@ function renderHistory(){
 function openSettings(){ settingsTagsSearch=''; renderSettingsBody(); document.getElementById('settingsOverlay').classList.add('open'); }
 function closeSettings(){ document.getElementById('settingsOverlay').classList.remove('open'); }
 function renderSettingsTabs(){
-  const tabs = [{id:'general',label:'ทั่วไป'},{id:'statuses',label:'สถานะ'},{id:'projects',label:'โปรเจกต์'},{id:'users',label:'ผู้รับผิดชอบ'},{id:'fiscalYears',label:'ปีงบประมาณ'},{id:'tags',label:'แท็ก'}];
+  const tabs = [{id:'general',label:'ทั่วไป'},{id:'statuses',label:'สถานะ'},{id:'projects',label:'โปรเจกต์'},{id:'users',label:'ผู้รับผิดชอบ'},{id:'fiscalYears',label:'ปีงบประมาณ'},{id:'tags',label:'แท็ก'},{id:'holidays',label:'วันหยุด/กำหนดส่งเบิกจ่าย'}];
   document.getElementById('settingsTabs').innerHTML = tabs.map(tb=>`<div class="tab ${settingsTab===tb.id?'active':''}" onclick="settingsTab='${tb.id}'; renderSettingsBody()">${tb.label}</div>`).join('');
 }
 async function saveSiteText(){
@@ -1144,6 +1201,21 @@ function renderSettingsBody(){
       `<div class="setting-list">` + fys.map(f=>`
       <div class="setting-row"><input type="text" value="${f.name}" onchange="renameItem('fiscalYears','${f.id}', this.value)"><button class="btn-text danger" onclick="deleteItem('fiscalYears','${f.id}')">ลบ</button></div>`).join('') + `</div>`)
       + `<div class="add-inline"><input type="text" id="new-fiscalYear-name2" placeholder="เช่น 2569"><button class="btn btn-ghost btn-sm" onclick="addItem('fiscalYears','new-fiscalYear-name2')">เพิ่ม</button></div>`;
+  } else if(settingsTab==='holidays'){
+    const ids = dueRuleStatusIds(), r = DATA.dueRule || {}, st = sortedStatuses(), hl = holidayList();
+    const opt = (sel, auto) => `<option value="" ${!sel?'selected':''}>หาจากชื่อ "${auto}"</option>` + st.map(s=>`<option value="${s.id}" ${sel===s.id?'selected':''}>${escapeHtml(s.name)}</option>`).join('');
+    const nm = id => { const s = statusById(id); return s ? escapeHtml(s.name) : '<span style="color:var(--red)">ไม่พบ — กรุณาเลือก</span>'; };
+    el.innerHTML = `
+      <p class="sub" style="margin:0 0 10px;">เมื่องานมีวันที่ของสถานะตรวจรับพัสดุแล้ว ต้องมีวันที่ส่งเบิกจ่ายเงินภายใน 5 วันทำการ (เว้นเสาร์-อาทิตย์และวันหยุดในรายการนี้) ระบบคำนวณใหม่ทุกครั้ง ไม่แก้ข้อมูลงาน</p>
+      <div class="grid form-grid" style="margin-bottom:12px;">
+        <div><label>สถานะที่ถือเป็น "ตรวจรับพัสดุ"</label><select onchange="setDueRule('inspectStatusId', this.value)">${opt(r.inspectStatusId && statusById(r.inspectStatusId) ? r.inspectStatusId : '', 'ตรวจรับพัสดุ')}</select><div class="sub" style="font-size:12px;">ที่ใช้อยู่: ${nm(ids.inspect)}</div></div>
+        <div><label>สถานะที่ถือเป็น "ส่งเบิกจ่ายเงิน"</label><select onchange="setDueRule('payStatusId', this.value)">${opt(r.payStatusId && statusById(r.payStatusId) ? r.payStatusId : '', 'ส่งเบิกจ่ายเงิน')}</select><div class="sub" style="font-size:12px;">ที่ใช้อยู่: ${nm(ids.pay)}</div></div>
+      </div>
+      <p class="sub" style="margin:0 0 6px;font-weight:600;">วันหยุดราชการ (${hl.length} วัน)${Array.isArray(DATA.holidays)?'':' — ค่าเริ่มต้นปีงบ 2570 ยังไม่รวมวันหยุดทางจันทรคติ (มาฆบูชา วิสาขบูชา อาสาฬหบูชา เข้าพรรษา) วันพืชมงคล และวันหยุดพิเศษ ให้เพิ่มเมื่อประกาศ'}</p>
+      <div class="setting-list">` + (hl.length ? hl.map(h=>`
+      <div class="setting-row"><span class="mono" style="flex:none;width:100px;">${escapeHtml(h.date)}</span><span style="flex:1;">${escapeHtml(h.name||'')}</span><button class="btn-text danger" onclick="deleteHoliday('${escapeHtml(h.date)}')">ลบ</button></div>`).join('') : '<div class="empty">ยังไม่มีวันหยุด</div>') + `</div>
+      <div class="add-inline"><input type="date" id="new-holiday-date" style="width:160px;flex:none;"><input type="text" id="new-holiday-name" placeholder="ชื่อวันหยุด เช่น วันมาฆบูชา"><button class="btn btn-ghost btn-sm" onclick="addHoliday()">เพิ่ม</button></div>
+      <div id="holidayMsg" class="sub" style="color:var(--red);min-height:1.2em;"></div>`;
   } else if(settingsTab==='tags'){
     const fys = sortedFiscalYears();
     const scopeFilter = settingsTagsYearFilter || '';
@@ -1185,6 +1257,15 @@ function renderSettingsBody(){
       </div>`;
   }
 }
+async function setDueRule(key, val){ if(!DATA.dueRule) DATA.dueRule = {}; DATA.dueRule[key] = val || ''; await saveData(); renderSettingsBody(); renderAll(); }
+async function addHoliday(){
+  const d = document.getElementById('new-holiday-date').value, n = document.getElementById('new-holiday-name').value.trim(), m = document.getElementById('holidayMsg');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ m.textContent = 'กรุณาเลือกวันที่'; return; }
+  if(!n){ m.textContent = 'กรุณากรอกชื่อวันหยุด'; return; }
+  const list = holidayList(); if(list.some(h=>h.date===d)){ m.textContent = 'วันที่ ' + d + ' มีในรายการแล้ว'; return; }
+  list.push({date:d, name:n}); DATA.holidays = list.sort((a,b)=>a.date.localeCompare(b.date)); await saveData(); renderSettingsBody(); renderAll();
+}
+async function deleteHoliday(d){ if(!confirm('ลบวันหยุด ' + d + ' หรือไม่?')) return; DATA.holidays = holidayList().filter(h=>h.date!==d); await saveData(); renderSettingsBody(); renderAll(); }
 async function renameStatus(id, name){ const s=statusById(id); if(!s||!name.trim()) return; s.name=name.trim(); await saveData(); renderAll(); }
 async function addStatus(){ const inp=document.getElementById('new-status-name'); const name=inp.value.trim(); if(!name) return;
   const maxOrder = Math.max(0,...DATA.statuses.map(s=>s.order)); DATA.statuses.push({id:uid('s'),name,order:maxOrder+1,terminal:false}); inp.value=''; await saveData(); renderAll(); }
@@ -1311,6 +1392,15 @@ function onStageDateChange(statusId){
   }
 }
 
+function payBoxHtml(t){
+  const x = dueInfo(t); if(x.phase!=='after') return '';
+  let h = `<div style="margin-top:6px;">ตรวจรับพัสดุ ${x.inspect} → ต้องส่งเบิกจ่ายเงินภายใน <b>${x.deadline}</b> (5 วันทำการ เว้นเสาร์-อาทิตย์และวันหยุดราชการ)</div>`;
+  if(x.pay) h += x.lateDays > 0 ? `<div style="margin-top:4px;color:var(--amber);font-weight:600;">ส่งการเงินช้า ${x.lateDays} วันทำการ (ส่งเบิกจ่าย ${x.pay})</div>`
+                                : `<div style="margin-top:4px;color:var(--green,#0F8C6B);">ส่งเบิกจ่ายตามกำหนด (${x.pay})</div>`;
+  else if(x.state==='overdue') h += `<div style="margin-top:4px;color:var(--red);font-weight:600;">ยังไม่ส่งเบิกจ่าย — เกินกำหนด ${x.days} วันทำการ</div>`;
+  else if(x.state==='soon' || x.days!=null) h += `<div style="margin-top:4px;">ยังไม่ส่งเบิกจ่าย — เหลือ ${x.days} วันทำการ</div>`;
+  return h;
+}
 function renderModal(){
   const t = DATA.tasks.find(x=>x.id===editingTaskId);
   if(!t){ closeModal(); return; }
@@ -1357,6 +1447,7 @@ function renderModal(){
           ? (endDate ? `รวมวันดำเนินการตั้งแต่ต้นจนจบ: <b>${totalDays} วัน</b> (${startDate} → ${endDate})`
                      : `ดำเนินการมาแล้ว <b>${totalDays} วัน</b> นับจากวันที่รับงาน (ยังไม่เสร็จสิ้น)`)
           : 'ยังไม่มีข้อมูลวันที่เพียงพอสำหรับคำนวณระยะเวลา'}
+        ${payBoxHtml(t)}
       </div>
     </div>
 
