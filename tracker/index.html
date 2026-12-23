@@ -683,11 +683,8 @@ function computeEffectiveStatus(statusDatesMap, chosenStatusId){
   const st = sortedStatuses();
   const chosenIdx = st.findIndex(s=>s.id===chosenStatusId);
   const chosen = st[chosenIdx];
-  // ถ้าผู้ใช้เลือกสถานะที่ "ถือว่าเสร็จสิ้น" ไว้เองแล้วอย่างชัดเจน ให้เคารพตัวเลือกนั้นเสมอ
-  // ไม่เปรียบเทียบวันที่ข้ามสถานะเสร็จสิ้นอื่น ๆ (กันปัญหากรอกวันที่เก่าค้างไว้ในช่องอื่นแล้วไปแย่งผลลัพธ์)
-  if(chosen && chosen.terminal) return chosenStatusId;
-  // ถ้ายังเลือกอยู่ที่สถานะที่ยังไม่ถือว่าเสร็จสิ้น แต่มีการกรอกวันที่ของขั้นตอนถัดไป (ไม่ว่าจะเป็นสถานะเสร็จสิ้นหรือไม่) ไว้แล้ว
-  // ให้เลื่อนสถานะปัจจุบันไปข้างหน้าตามขั้นตอนล่าสุดที่กรอกวันที่ไว้ให้อัตโนมัติ (ไม่เลื่อนถอยหลัง)
+  // ถ้ามีวันที่ของขั้นตอนถัดไป (รวมกรณีสถานะที่เลือกเป็นสถานะ "ถือว่าเสร็จสิ้น" เช่น ส่งเบิกจ่ายเงิน แล้วกรอกวันที่ "เสร็จสิ้น")
+  // ให้เลื่อนสถานะปัจจุบันไปข้างหน้าตามขั้นตอนล่าสุดที่กรอกวันที่ไว้ให้อัตโนมัติเสมอ (ไม่เลื่อนถอยหลัง)
   const filledIdxs = st.map((s,i)=> statusDatesMap[s.id] ? i : -1).filter(i=>i>=0);
   const furthestIdx = filledIdxs.length ? Math.max(...filledIdxs) : -1;
   if(furthestIdx > chosenIdx) return st[furthestIdx].id;
@@ -732,8 +729,27 @@ function workdaysBetween(a, b, hs){ hs=hs||holidaySet(); let ms=ymdUTC(a); const
 function dueRuleStatusIds(){
   const r = DATA.dueRule || {}, byName = n => (DATA.statuses.find(s=>String(s.name).trim()===n)||{}).id || '';
   return { inspect: (r.inspectStatusId && statusById(r.inspectStatusId)) ? r.inspectStatusId : byName('ตรวจรับพัสดุ'),
-           pay: (r.payStatusId && statusById(r.payStatusId)) ? r.payStatusId : byName('ส่งเบิกจ่ายเงิน') };
+           pay: (r.payStatusId && statusById(r.payStatusId)) ? r.payStatusId : byName('ส่งเบิกจ่ายเงิน'),
+           asset: (r.assetStatusId && statusById(r.assetStatusId)) ? r.assetStatusId : byName('ออกเลขครุภัณฑ์'),
+           done: (r.doneStatusId && statusById(r.doneStatusId)) ? r.doneStatusId : byName('เสร็จสิ้น') };
 }
+/* ===== เสร็จสิ้นอัตโนมัติ =====
+   งานซื้อ/จ้าง จบที่ "ส่งเบิกจ่ายเงิน" · งานครุภัณฑ์ จบที่ "ออกเลขครุภัณฑ์" → เติมวันที่ "เสร็จสิ้น" = วันที่ล่าสุดของ 2 ช่องนี้
+   t.doneAuto = true เมื่อวันที่เสร็จสิ้นเป็นแบบเติมอัตโนมัติ (ขยับตามได้ / ล้างตามได้) · ถ้าผู้ใช้กรอกวันที่เสร็จสิ้นเอง จะไม่ทับ */
+function doneRuleIds(){ const ids = dueRuleStatusIds(); if(!ids.done || ids.done===ids.pay || ids.done===ids.asset) return null; return ids; }
+function doneTrigDate(dates){ const ids = doneRuleIds(); if(!ids) return ''; const a = ids.pay ? (dates[ids.pay]||'') : '', b = ids.asset ? (dates[ids.asset]||'') : ''; return a > b ? a : b; }
+// ปรับ dates (แก้ในตัว) ตามกติกา คืน {auto, filled, cleared}
+function doneRule(dates, auto){
+  const ids = doneRuleIds(); if(!ids) return { auto: !!auto };
+  const trig = doneTrigDate(dates);
+  if(trig){
+    if(!dates[ids.done] || auto){ dates[ids.done] = trig; return { auto:true, filled:true }; }
+    return { auto:false };
+  }
+  if(auto && dates[ids.done]){ delete dates[ids.done]; return { auto:false, cleared:true }; }
+  return { auto: false };
+}
+function latestDatedStatus(dates){ const st = sortedStatuses(); let back = st[0]; st.forEach(s=>{ if(dates[s.id]) back = s; }); return back ? back.id : ''; }
 function inspectDateOf(t){ const id=dueRuleStatusIds().inspect; return id && t.statusDates ? (t.statusDates[id]||'') : ''; }
 /* { state:'overdue'|'soon'|null, phase:'before'|'after', days, deadline, lateDays } */
 function dueInfo(task){
@@ -859,9 +875,15 @@ async function quickUpdateStatus(taskId, newStatusId){
   const task = DATA.tasks.find(t=>t.id===taskId);
   if(!task || task.currentStatusId===newStatusId) return;
   const fromStatusId = task.currentStatusId;
+  if(!task.statusDates[newStatusId]) task.statusDates[newStatusId] = todayStr();
+  const dIds = doneRuleIds();
+  if(dIds && (newStatusId===dIds.pay || newStatusId===dIds.asset)){
+    const r = doneRule(task.statusDates, task.doneAuto); task.doneAuto = r.auto;
+    newStatusId = computeEffectiveStatus(task.statusDates, newStatusId);
+    if(newStatusId===fromStatusId){ task.updatedAt = Date.now(); await saveData(); renderAll(); return; }
+  }
   task.currentStatusId = newStatusId;
   task.updatedAt = Date.now();
-  if(!task.statusDates[newStatusId]) task.statusDates[newStatusId] = todayStr();
   DATA.history.push({ id:uid('h'), taskId, fromStatusId, toStatusId:newStatusId, changedBy:task.assigneeId, changedAt: Date.now() });
   await saveData();
   renderAll();
@@ -1115,13 +1137,23 @@ function bulkOpen(){
 }
 function bulkClose(){ BULK_FORM = null; renderBulkPanel(); }
 // แผนการปรับ: งานที่จะปรับ และงานที่ข้าม (พร้อมเหตุผล)
+// ผลของการปรับ 1 งาน (ไม่แก้ข้อมูลจริง): วันที่ใหม่ สถานะใหม่ และ doneAuto
+function bulkResult(t, statusId, date){
+  const dates = JSON.parse(JSON.stringify(t.statusDates || {})); dates[statusId] = date;
+  const ids = doneRuleIds(); let auto = !!t.doneAuto, status = statusId;
+  if(ids && (statusId===ids.pay || statusId===ids.asset)){ auto = doneRule(dates, auto).auto; status = computeEffectiveStatus(dates, statusId); }
+  return { dates, auto, status };
+}
 function bulkPlan(statusId, date){
-  const target = statusById(statusId), ok = [], skip = [];
+  const target = statusById(statusId), ok = [], skip = [], ids = doneRuleIds();
+  const trigger = !!ids && (statusId===ids.pay || statusId===ids.asset);
   bulkSelectedIds().forEach(id=>{
     const t = DATA.tasks.find(x=>x.id===id), cur = statusById(t.currentStatusId), sd = t.statusDates || {};
+    // ส่งเบิกจ่าย/ออกเลขครุภัณฑ์: งานที่อยู่สถานะที่ถือว่าเสร็จสิ้นก่อนหน้า (เช่น ส่งเบิกจ่ายแล้ว) ปรับต่อได้ · งานที่เสร็จสิ้นแบบอัตโนมัติ วันที่เสร็จสิ้นจะขยับตาม
+    const farther = cur && cur.id!==statusId && (trigger ? (cur.order > target.order && !(cur.id===ids.done && t.doneAuto)) : (cur.order > target.order || isFinalStatus(cur.id)));
     if(sd[statusId]) skip.push({t, reason:'มีวันที่ของสถานะนี้อยู่แล้ว (' + sd[statusId] + ') — ไม่เขียนทับ'});
-    else if(cur && cur.id!==statusId && (cur.order > target.order || isFinalStatus(cur.id))) skip.push({t, reason:'อยู่สถานะที่ไกลกว่าแล้ว (' + cur.name + ')'});
-    else ok.push({t, from: cur ? cur.name : '-'});
+    else if(farther) skip.push({t, reason:'อยู่สถานะที่ไกลกว่าแล้ว (' + cur.name + ')'});
+    else { const r = bulkResult(t, statusId, date), to = statusById(r.status); ok.push({t, from: cur ? cur.name : '-', to: to ? to.name : '-', doneDate: (trigger && ids && r.dates[ids.done]) ? r.dates[ids.done] : ''}); }
   });
   return {ok, skip};
 }
@@ -1155,6 +1187,7 @@ function renderBulkPanel(){
   const li = arr => arr.map(()=>'<li></li>').join('');
   el.innerHTML = `<div class="bulk-panel">
       <b>สรุปก่อนบันทึก: ปรับเป็น "<span id="bulkTgt"></span>" วันที่ <span id="bulkDt"></span></b>
+      ${plan.ok.some(o=>o.doneDate)?'<div style="margin-top:6px;color:var(--accent);">งานที่ส่งเบิกจ่ายเงิน/ออกเลขครุภัณฑ์แล้ว จะเป็น "เสร็จสิ้น" และเติมวันที่เสร็จสิ้นอัตโนมัติ</div>':''}
       <div style="margin-top:6px;">จะปรับ <b>${plan.ok.length} งาน</b> (สถานะเดิม → ใหม่)</div><ul id="bulkOkList">${li(plan.ok)}</ul>
       ${plan.skip.length?`<div style="color:var(--amber);">ข้าม <b>${plan.skip.length} งาน</b></div><ul id="bulkSkipList">${li(plan.skip)}</ul>`:''}
       <div id="bulkMsg" style="color:var(--red);min-height:1.3em;margin:6px 0;"></div>
@@ -1164,7 +1197,7 @@ function renderBulkPanel(){
   document.getElementById('bulkTgt').textContent = target.name;
   document.getElementById('bulkDt').textContent = F.date;
   const okLis = el.querySelectorAll('#bulkOkList li');
-  plan.ok.forEach((o,i)=>{ okLis[i].textContent = (o.t.docNumber ? o.t.docNumber + ' · ' : '') + o.t.title + ' : ' + o.from + ' → ' + target.name; });
+  plan.ok.forEach((o,i)=>{ okLis[i].textContent = (o.t.docNumber ? o.t.docNumber + ' · ' : '') + o.t.title + ' : ' + o.from + ' → ' + target.name + (o.to!==target.name ? ' → ' + o.to + (o.doneDate ? ' (วันที่เสร็จสิ้น ' + o.doneDate + ')' : '') : ''); });
   const skLis = el.querySelectorAll('#bulkSkipList li');
   plan.skip.forEach((o,i)=>{ skLis[i].textContent = (o.t.docNumber ? o.t.docNumber + ' · ' : '') + o.t.title + ' — ' + o.reason; });
   document.getElementById('bulkMsg').textContent = F.msg || '';
@@ -1178,13 +1211,14 @@ async function bulkApply(){
   const now = Date.now(), items = [], histIds = [];
   plan.ok.forEach(o=>{
     const t = o.t;
-    items.push({ id:t.id, prevStatusId:t.currentStatusId, prevDates:JSON.parse(JSON.stringify(t.statusDates||{})), prevUpdatedAt:t.updatedAt, setUpdatedAt:now });
-    if(!t.statusDates) t.statusDates = {};
-    t.statusDates[F.statusId] = F.date;
-    if(t.currentStatusId !== F.statusId){
-      const h = { id:uid('h'), taskId:t.id, fromStatusId:t.currentStatusId, toStatusId:F.statusId, changedBy:t.assigneeId, changedAt: now };
+    items.push({ id:t.id, prevStatusId:t.currentStatusId, prevDates:JSON.parse(JSON.stringify(t.statusDates||{})), prevDoneAuto:t.doneAuto, prevUpdatedAt:t.updatedAt, setUpdatedAt:now });
+    const r = bulkResult(t, F.statusId, F.date);
+    t.statusDates = r.dates;
+    if(r.auto !== !!t.doneAuto) t.doneAuto = r.auto;
+    if(t.currentStatusId !== r.status){
+      const h = { id:uid('h'), taskId:t.id, fromStatusId:t.currentStatusId, toStatusId:r.status, changedBy:t.assigneeId, changedAt: now };
       DATA.history.push(h); histIds.push(h.id);
-      t.currentStatusId = F.statusId;
+      t.currentStatusId = r.status;
     }
     t.updatedAt = now;
   });
@@ -1203,7 +1237,7 @@ async function bulkUndo(){
     const t = DATA.tasks.find(x=>x.id===it.id);
     if(!t) return;
     if(t.updatedAt !== it.setUpdatedAt){ changed.push(t.title); return; } // ถูกแก้ต่อหลังจากปรับ → ไม่ทับ
-    t.currentStatusId = it.prevStatusId; t.statusDates = it.prevDates; t.updatedAt = Date.now(); done++;
+    t.currentStatusId = it.prevStatusId; t.statusDates = it.prevDates; if(it.prevDoneAuto===undefined) delete t.doneAuto; else t.doneAuto = it.prevDoneAuto; t.updatedAt = Date.now(); done++;
   });
   const hs = BULK_LAST.histIds;
   DATA.history = DATA.history.filter(h=>{ if(hs.indexOf(h.id)<0) return true; const it = BULK_LAST.items.find(i=>i.id===h.taskId); const t = DATA.tasks.find(x=>x.id===h.taskId); return !(t && it && t.currentStatusId===it.prevStatusId); });
@@ -1400,12 +1434,16 @@ function renderSettingsBody(){
       <div class="grid form-grid" style="margin-bottom:12px;">
         <div><label>สถานะที่ถือเป็น "ตรวจรับพัสดุ"</label><select onchange="setDueRule('inspectStatusId', this.value)">${opt(r.inspectStatusId && statusById(r.inspectStatusId) ? r.inspectStatusId : '', 'ตรวจรับพัสดุ')}</select><div class="sub" style="font-size:12px;">ที่ใช้อยู่: ${nm(ids.inspect)}</div></div>
         <div><label>สถานะที่ถือเป็น "ส่งเบิกจ่ายเงิน"</label><select onchange="setDueRule('payStatusId', this.value)">${opt(r.payStatusId && statusById(r.payStatusId) ? r.payStatusId : '', 'ส่งเบิกจ่ายเงิน')}</select><div class="sub" style="font-size:12px;">ที่ใช้อยู่: ${nm(ids.pay)}</div></div>
+        <div><label>สถานะที่ถือเป็น "ออกเลขครุภัณฑ์"</label><select onchange="setDueRule('assetStatusId', this.value)">${opt(r.assetStatusId && statusById(r.assetStatusId) ? r.assetStatusId : '', 'ออกเลขครุภัณฑ์')}</select><div class="sub" style="font-size:12px;">ที่ใช้อยู่: ${nm(ids.asset)}</div></div>
+        <div><label>สถานะที่ถือเป็น "เสร็จสิ้น"</label><select onchange="setDueRule('doneStatusId', this.value)">${opt(r.doneStatusId && statusById(r.doneStatusId) ? r.doneStatusId : '', 'เสร็จสิ้น')}</select><div class="sub" style="font-size:12px;">ที่ใช้อยู่: ${nm(ids.done)}</div></div>
       </div>
+      ${legacyDoneSectionHtml()}
       <p class="sub" style="margin:0 0 6px;font-weight:600;">วันหยุดราชการ (${hl.length} วัน)${Array.isArray(DATA.holidays)?'':' — ค่าเริ่มต้นปีงบ 2570 ยังไม่รวมวันหยุดทางจันทรคติ (มาฆบูชา วิสาขบูชา อาสาฬหบูชา เข้าพรรษา) วันพืชมงคล และวันหยุดพิเศษ ให้เพิ่มเมื่อประกาศ'}</p>
       <div class="setting-list">` + (hl.length ? hl.map(h=>`
       <div class="setting-row"><span class="mono" style="flex:none;width:100px;">${escapeHtml(h.date)}</span><span style="flex:1;">${escapeHtml(h.name||'')}</span><button class="btn-text danger" onclick="deleteHoliday('${escapeHtml(h.date)}')">ลบ</button></div>`).join('') : '<div class="empty">ยังไม่มีวันหยุด</div>') + `</div>
       <div class="add-inline"><input type="date" id="new-holiday-date" style="width:160px;flex:none;"><input type="text" id="new-holiday-name" placeholder="ชื่อวันหยุด เช่น วันมาฆบูชา"><button class="btn btn-ghost btn-sm" onclick="addHoliday()">เพิ่ม</button></div>
       <div id="holidayMsg" class="sub" style="color:var(--red);min-height:1.2em;"></div>`;
+    legacyDoneFillList();
   } else if(settingsTab==='tags'){
     const fys = sortedFiscalYears();
     const scopeFilter = settingsTagsYearFilter || '';
@@ -1446,6 +1484,67 @@ function renderSettingsBody(){
         <button class="btn btn-ghost btn-sm" onclick="addTag()">เพิ่ม</button>
       </div>`;
   }
+}
+/* ===== ปรับงานเดิมให้เสร็จสิ้น (มีวันที่ส่งเบิกจ่าย/ออกเลขครุภัณฑ์แล้ว แต่สถานะยังไม่เสร็จสิ้น) — ผู้ใช้กดเอง ยืนยันก่อน ย้อนกลับครั้งล่าสุดได้ ===== */
+let LEGACY_OPEN = false, LEGACY_LAST = null;
+function legacyDonePlan(){
+  const ids = doneRuleIds(); if(!ids) return [];
+  return DATA.tasks.filter(t=>t.currentStatusId!==ids.done && doneTrigDate(t.statusDates||{})).map(t=>{
+    const sd = t.statusDates || {}, cur = statusById(t.currentStatusId);
+    return { t, from: cur ? cur.name : '-', date: sd[ids.done] || doneTrigDate(sd), fill: !sd[ids.done] };
+  });
+}
+function legacyDoneSectionHtml(){
+  const ids = doneRuleIds();
+  if(!ids) return '<div class="sub" style="color:var(--red);margin:0 0 12px;">ไม่พบสถานะ "เสร็จสิ้น" — กรุณาเลือกด้านบน เพื่อให้เติมวันที่เสร็จสิ้นอัตโนมัติทำงาน</div>';
+  const plan = legacyDonePlan();
+  return `<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:0 0 14px;">
+    <div style="font-weight:600;">เสร็จสิ้นอัตโนมัติ</div>
+    <div class="sub" style="margin:4px 0 8px;">เมื่อกรอกวันที่ "ส่งเบิกจ่ายเงิน" (งานซื้อ/จ้าง) หรือ "ออกเลขครุภัณฑ์" (งานครุภัณฑ์) ระบบจะเติมวันที่ "เสร็จสิ้น" และเปลี่ยนสถานะเป็นเสร็จสิ้นให้ · งานเดิมจะไม่ถูกแก้เอง ให้กดปุ่มด้านล่าง</div>
+    <button class="btn btn-ghost btn-sm" id="legacyOpenBtn" ${plan.length?'':'disabled'} onclick="LEGACY_OPEN=true; renderSettingsBody()">ปรับงานเดิมให้เสร็จสิ้น (${plan.length} งาน)</button>
+    ${LEGACY_LAST?`<button class="btn btn-ghost btn-sm" id="legacyUndoBtn" style="color:var(--red);" onclick="legacyDoneUndo()">ย้อนกลับการปรับงานเดิมครั้งล่าสุด (${LEGACY_LAST.items.length} งาน)</button>`:''}
+    ${LEGACY_OPEN && plan.length?`<div id="legacyPanel" style="margin-top:8px;"><b>จะปรับเป็น "เสร็จสิ้น" ${plan.length} งาน</b> (สถานะเดิม → เสร็จสิ้น · วันที่เสร็จสิ้น)<ul id="legacyList">${plan.map(()=>'<li></li>').join('')}</ul>
+      <button class="btn btn-primary btn-sm" id="legacyConfirmBtn" onclick="legacyDoneApply()">ยืนยันปรับ ${plan.length} งาน</button> <button class="btn btn-ghost btn-sm" onclick="LEGACY_OPEN=false; renderSettingsBody()">ยกเลิก</button></div>`:''}
+  </div>`;
+}
+function legacyDoneFillList(){
+  const ul = document.getElementById('legacyList'); if(!ul) return;
+  const lis = ul.querySelectorAll('li'), st = statusById(doneRuleIds().done);
+  legacyDonePlan().forEach((o,i)=>{ if(lis[i]) lis[i].textContent = (o.t.docNumber ? o.t.docNumber + ' · ' : '') + o.t.title + ' : ' + o.from + ' → ' + (st ? st.name : 'เสร็จสิ้น') + ' วันที่ ' + o.date + (o.fill ? ' (เติมอัตโนมัติ)' : ' (ใช้วันที่เสร็จสิ้นที่กรอกไว้แล้ว)'); });
+}
+async function legacyDoneApply(){
+  if(!CLOUD.isAdmin()){ CLOUD.toast('บัญชีนี้ดูได้อย่างเดียว — ไม่บันทึกการแก้ไข'); return; }
+  const ids = doneRuleIds(); if(!ids) return;
+  const plan = legacyDonePlan(); if(!plan.length) return;
+  const now = Date.now(), items = [], histIds = [];
+  plan.forEach(o=>{
+    const t = o.t;
+    items.push({ id:t.id, prevStatusId:t.currentStatusId, prevDates:JSON.parse(JSON.stringify(t.statusDates||{})), prevDoneAuto:t.doneAuto, setUpdatedAt:now });
+    if(!t.statusDates) t.statusDates = {};
+    if(o.fill){ t.statusDates[ids.done] = o.date; t.doneAuto = true; }
+    const h = { id:uid('h'), taskId:t.id, fromStatusId:t.currentStatusId, toStatusId:ids.done, changedBy:t.assigneeId, changedAt: now };
+    DATA.history.push(h); histIds.push(h.id);
+    t.currentStatusId = ids.done; t.updatedAt = now;
+  });
+  LEGACY_LAST = { items, histIds }; LEGACY_OPEN = false;
+  await saveData(); renderAll(); renderSettingsBody();
+  CLOUD.toast('ปรับเป็นเสร็จสิ้นแล้ว ' + items.length + ' งาน — กด "ย้อนกลับการปรับงานเดิมครั้งล่าสุด" ได้ถ้าผิด');
+}
+async function legacyDoneUndo(){
+  if(!CLOUD.isAdmin() || !LEGACY_LAST) return;
+  if(!confirm('ย้อนกลับการปรับงานเดิมให้เสร็จสิ้น ' + LEGACY_LAST.items.length + ' งาน ให้กลับเป็นค่าเดิมหรือไม่?')) return;
+  let done = 0; const changed = [], undone = {};
+  LEGACY_LAST.items.forEach(it=>{
+    const t = DATA.tasks.find(x=>x.id===it.id); if(!t) return;
+    if(t.updatedAt !== it.setUpdatedAt){ changed.push(t.title); return; }
+    t.currentStatusId = it.prevStatusId; t.statusDates = it.prevDates; if(it.prevDoneAuto===undefined) delete t.doneAuto; else t.doneAuto = it.prevDoneAuto; t.updatedAt = Date.now(); undone[t.id] = true; done++;
+  });
+  const hs = LEGACY_LAST.histIds;
+  DATA.history = DATA.history.filter(h=> !(hs.indexOf(h.id)>=0 && undone[h.taskId]));
+  LEGACY_LAST = null;
+  await saveData(); renderAll(); renderSettingsBody();
+  if(changed.length) alert('ย้อนกลับแล้ว ' + done + ' งาน\nไม่ได้ย้อน ' + changed.length + ' งาน เพราะถูกแก้ต่อหลังการปรับ:\n- ' + changed.join('\n- '));
+  else CLOUD.toast('ย้อนกลับแล้ว ' + done + ' งาน');
 }
 async function setDueRule(key, val){ if(!DATA.dueRule) DATA.dueRule = {}; DATA.dueRule[key] = val || ''; await saveData(); renderSettingsBody(); renderAll(); }
 async function addHoliday(){
@@ -1570,13 +1669,26 @@ function onModalStatusChange(newStatusId){
 }
 // กันลืม: ถ้ากรอกวันที่ของขั้นตอนหลัง ๆ (เช่น "เสร็จสิ้น") โดยตรง ให้เลื่อนช่อง "สถานะปัจจุบัน" ตามให้อัตโนมัติ
 // (จะเลื่อนไปข้างหน้าเท่านั้น ไม่ดึงสถานะถอยหลัง เผื่อกรอกวันที่ย้อนหลังของขั้นตอนที่ผ่านมาแล้ว)
+let MODAL_DONE_AUTO = false; // วันที่ "เสร็จสิ้น" ในหน้าแก้ไขเป็นแบบเติมอัตโนมัติหรือไม่
+function doneNoteSync(datesMap){
+  const n = document.getElementById('doneAutoNote'), ids = doneRuleIds();
+  if(n) n.style.display = (ids && MODAL_DONE_AUTO && datesMap[ids.done]) ? '' : 'none';
+}
 function onStageDateChange(statusId){
   const st = sortedStatuses();
   const datesMap = {};
   st.forEach(s=>{ const inp=document.getElementById('stage-'+s.id); if(inp && inp.value) datesMap[s.id]=inp.value; });
   const statusSel = document.getElementById('m-status');
+  // เสร็จสิ้นอัตโนมัติ: กรอก/แก้/ล้างวันที่ "ส่งเบิกจ่ายเงิน" หรือ "ออกเลขครุภัณฑ์"
+  const ids = doneRuleIds(); let autoCleared = false;
+  if(ids && statusId===ids.done) MODAL_DONE_AUTO = false; // ผู้ใช้แก้วันที่เสร็จสิ้นเอง → ไม่ทับอีก
+  else if(ids && (statusId===ids.pay || statusId===ids.asset)){
+    const r = doneRule(datesMap, MODAL_DONE_AUTO); MODAL_DONE_AUTO = r.auto; autoCleared = !!r.cleared;
+    const di = document.getElementById('stage-'+ids.done); if(di) di.value = datesMap[ids.done] || '';
+  }
+  doneNoteSync(datesMap);
   // ล้างวันที่ของ "สถานะปัจจุบัน" ออก → ย้ายสถานะกลับไปที่ขั้นตอนล่าสุดที่ยังมีวันที่ (ผู้ใช้เห็นก่อนกดบันทึก)
-  if(statusId===statusSel.value && !datesMap[statusId]){
+  if((statusId===statusSel.value || (autoCleared && statusSel.value===ids.done)) && !datesMap[statusSel.value]){
     let back = st[0];
     st.forEach(s=>{ if(datesMap[s.id]) back = s; });
     if(back && back.id!==statusSel.value){
@@ -1609,13 +1721,15 @@ function renderModal(){
   const startDate = t.receivedDate || Object.values(t.statusDates).sort()[0] || '';
   const endDate = isFinalStatus(t.currentStatusId) ? (t.statusDates[t.currentStatusId]||'') : '';
   const totalDays = (startDate && endDate) ? daysBetween(startDate, endDate) : (startDate ? daysBetween(startDate, todayStr()) : null);
+  const doneIdsM = doneRuleIds(), doneIdM = doneIdsM ? doneIdsM.done : '';
+  MODAL_DONE_AUTO = !!t.doneAuto;
 
   document.getElementById('taskModal').innerHTML = `
     <button class="close-x" onclick="closeModal()">&times;</button>
-    <h3>${t.title}</h3>
+    <h3>${escapeHtml(t.title)}</h3>
     <div class="grid form-grid">
-      <div><label>เลขที่เอกสาร</label><input type="text" id="m-docnum" value="${t.docNumber||''}"></div>
-      <div><label>ชื่องาน / เรื่อง</label><input type="text" id="m-title" value="${t.title}" list="titleOptions"></div>
+      <div><label>เลขที่เอกสาร</label><input type="text" id="m-docnum" value="${escapeHtml(t.docNumber||'')}"></div>
+      <div><label>ชื่องาน / เรื่อง</label><input type="text" id="m-title" value="${escapeHtml(t.title)}" list="titleOptions"></div>
       <div><label>โปรเจกต์</label><select id="m-project">${DATA.projects.map(p=>`<option value="${p.id}" ${p.id===t.projectId?'selected':''}>${p.name}</option>`).join('')}</select></div>
       <div><label>ผู้รับผิดชอบ</label><select id="m-assignee">${DATA.users.map(u=>`<option value="${u.id}" ${u.id===t.assigneeId?'selected':''}>${u.name}</option>`).join('')}</select></div>
       <div><label>ความสำคัญ</label><select id="m-priority">${['สูง','กลาง','ต่ำ'].map(p=>`<option ${p===t.priority?'selected':''}>${p}</option>`).join('')}</select></div>
@@ -1639,7 +1753,7 @@ function renderModal(){
       <h4>วันที่ของแต่ละสถานะ</h4>
       <div class="stage-grid">
         ${st.map((s,i)=>`
-          <div class="stage-name ${s.id===t.currentStatusId?'current':''}" data-status-id="${s.id}">${s.name}${i===0?' <span class="sub" style="font-size:11px;">(= วันที่รับงาน)</span>':''}</div>
+          <div class="stage-name ${s.id===t.currentStatusId?'current':''}" data-status-id="${s.id}">${s.name}${i===0?' <span class="sub" style="font-size:11px;">(= วันที่รับงาน)</span>':''}${doneIdM && s.id===doneIdM?`<div id="doneAutoNote" class="sub" style="font-size:11px;color:var(--accent);${t.doneAuto && t.statusDates[s.id]?'':'display:none;'}">เติมวันที่เสร็จสิ้นอัตโนมัติ</div>`:''}</div>
           <input type="date" id="stage-${s.id}" value="${t.statusDates[s.id]||''}" ${i===0?'disabled':`onchange="onStageDateChange('${s.id}')"`}>
         `).join('')}
       </div>
@@ -1689,7 +1803,16 @@ async function saveModal(){
 
   // กันลืม: ถ้ากรอกวันที่ของขั้นตอนที่ "ถือว่าเสร็จสิ้น" ไว้แล้ว (เช่น ส่งเบิกจ่ายเงิน หรือ ออกเลขครุภัณฑ์) หรือขั้นตอนหลัง ๆ
   // แต่ลืมเปลี่ยนช่อง "สถานะปัจจุบัน" ให้ตรงกัน ระบบจะปรับสถานะปัจจุบันให้ถูกต้องให้อัตโนมัติ (จะไม่ดึงสถานะให้ถอยหลัง)
-  let newStatus = computeEffectiveStatus(newStatusDates, document.getElementById('m-status').value);
+  // เสร็จสิ้นอัตโนมัติ (กติกาเดียวกับหน้าแก้ไข) — ใช้เมื่อวันที่ส่งเบิกจ่าย/ออกเลขครุภัณฑ์เปลี่ยน หรือวันที่เสร็จสิ้นเป็นแบบอัตโนมัติ
+  // งานเดิมที่เปิดแล้วบันทึกโดยไม่ได้แก้ 2 ช่องนี้ จะไม่ถูกเติมเอง (ใช้ปุ่ม "ปรับงานเดิมให้เสร็จสิ้น" ในตั้งค่า)
+  let chosenStatus = document.getElementById('m-status').value;
+  const dIds = doneRuleIds(), oldSd = t.statusDates || {};
+  if(dIds && (MODAL_DONE_AUTO || (newStatusDates[dIds.pay]||'')!==(oldSd[dIds.pay]||'') || (newStatusDates[dIds.asset]||'')!==(oldSd[dIds.asset]||''))){
+    const r = doneRule(newStatusDates, MODAL_DONE_AUTO);
+    if(r.cleared && !newStatusDates[chosenStatus]) chosenStatus = latestDatedStatus(newStatusDates);
+    if(r.auto) t.doneAuto = true; else if(t.doneAuto) t.doneAuto = false;
+  } else if(dIds && t.doneAuto && !MODAL_DONE_AUTO) t.doneAuto = false;
+  let newStatus = computeEffectiveStatus(newStatusDates, chosenStatus);
 
   if(newStatus !== t.currentStatusId){
     DATA.history.push({ id:uid('h'), taskId:t.id, fromStatusId:t.currentStatusId, toStatusId:newStatus, changedBy:t.assigneeId, changedAt: Date.now() });
