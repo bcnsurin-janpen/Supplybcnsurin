@@ -400,7 +400,7 @@ const CLOUD=(()=>{
 <script>
 const STORAGE_KEY = 'dashboard-data-v2';
 let DATA = null;
-let filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:'', fiscalYear:'', q:'' };
+let filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:'', fiscalYear:'', q:'', amtMin:'', amtMax:'' };
 let reportTab = 'status';
 let settingsTab = 'general';
 let settingsTagsYearFilter = '';
@@ -876,13 +876,40 @@ async function deleteTask(taskId){
   renderAll();
 }
 
+/* ค้นหาจากยอดเงิน: ตัดจุลภาค ช่องว่าง และคำว่า "บาท" ออก ถ้าเหลือ ตัวเลข หรือ ตัวเลข.ทศนิยม ถือเป็นคำค้นยอดเงิน
+   ตรงกันเมื่อ ยอดเท่ากันพอดี หรือ ตัวเลขของยอด (เช่น "28460.00") มีคำค้นอยู่ เมื่อคำค้นยาวอย่างน้อย 3 หลัก */
+function parseAmountText(v){
+  const x = String(v==null?'':v).replace(/บาท/g,'').replace(/[,\s\u00A0]/g,'');
+  return /^\d+(\.\d+)?$/.test(x) ? x : null;
+}
+function amountQueryHit(t, q){
+  const n = parseAmountText(q);
+  if(n===null) return false;
+  const amt = Number(t.amount)||0;
+  if(Math.abs(amt - Number(n)) < 0.005) return true;
+  return n.replace('.','').length >= 3 && amt.toFixed(2).indexOf(n) >= 0;
+}
+function amountRangeOk(t){
+  const amt = Number(t.amount)||0;
+  const lo = parseAmountText(filters.amtMin), hi = parseAmountText(filters.amtMax);
+  if(lo!==null && amt < Number(lo) - 0.005) return false;
+  if(hi!==null && amt > Number(hi) + 0.005) return false;
+  return true;
+}
+function onAmtRangeInput(){
+  const a = document.getElementById('amtMin'), b = document.getElementById('amtMax');
+  filters.amtMin = a ? a.value : ''; filters.amtMax = b ? b.value : '';
+  [a,b].forEach(function(el){ if(el) el.style.borderColor = (el.value.trim() && parseAmountText(el.value)===null) ? 'var(--red)' : ''; });
+  renderTaskTable(); renderReportBody();
+}
 function getFilteredTasks(){
   return DATA.tasks.filter(t=>{
     if(filters.q){
       const q = filters.q.trim().toLowerCase();
       const hay = ((t.docNumber||'') + ' ' + (t.title||'')).toLowerCase();
-      if(q && !hay.includes(q)) return false;
+      if(q && !hay.includes(q) && !amountQueryHit(t, filters.q)) return false;
     }
+    if(!amountRangeOk(t)) return false;
     if(filters.project && t.projectId!==filters.project) return false;
     if(filters.assignee && t.assigneeId!==filters.assignee) return false;
     if(filters.status && t.currentStatusId!==filters.status) return false;
@@ -908,8 +935,8 @@ function renderFilters(){
   const allFY = sortedFiscalYears();
   el.innerHTML = `
     <div class="f-item" style="min-width:230px;flex:1 1 230px;">
-      <label>ค้นหาจากเลขที่เอกสาร / ชื่องาน</label>
-      <input type="text" id="searchQ" placeholder="พิมพ์เลขที่เอกสาร หรือชื่องาน..." value="${escapeHtml(filters.q||'')}" oninput="filters.q=this.value; renderTaskTable();">
+      <label>ค้นหาจากเลขที่เอกสาร / ชื่องาน / ยอดเงิน</label>
+      <input type="text" id="searchQ" placeholder="พิมพ์เลขที่เอกสาร ชื่องาน หรือยอดเงิน เช่น 28,460" value="${escapeHtml(filters.q||'')}" oninput="filters.q=this.value; renderTaskTable(); renderReportBody();">
     </div>
     <div class="f-item"><label>โปรเจกต์</label><select onchange="filters.project=this.value; renderAll()">
       <option value="">ทั้งหมด</option>${DATA.projects.map(p=>`<option value="${p.id}" ${filters.project===p.id?'selected':''}>${p.name}</option>`).join('')}</select></div>
@@ -931,7 +958,11 @@ function renderFilters(){
       <option value="">ทั้งหมด</option>${allTags.map(t=>`<option value="${t}" ${filters.tag===t?'selected':''}>${t}</option>`).join('')}</select></div>
     <div class="f-item"><label>ปีงบประมาณ</label><select onchange="filters.fiscalYear=this.value; onFilterFiscalYearChange(); renderAll()">
       <option value="">ทั้งหมด</option>${allFY.map(f=>`<option value="${f.id}" ${filters.fiscalYear===f.id?'selected':''}>${f.name}</option>`).join('')}</select></div>
-    <button class="btn btn-ghost btn-sm" onclick="filters={project:'',assignee:'',status:'',priority:'',tag:'',due:'',fiscalYear:'',q:''}; renderAll()">ล้างตัวกรอง</button>
+    <div class="f-item"><label>ยอดเงิน (บาท) ตั้งแต่ … ถึง …</label><div style="display:flex;gap:4px;align-items:center;">
+      <input type="text" inputmode="decimal" id="amtMin" placeholder="ตั้งแต่" style="width:90px;" value="${escapeHtml(filters.amtMin||'')}" oninput="onAmtRangeInput()">
+      <span>–</span>
+      <input type="text" inputmode="decimal" id="amtMax" placeholder="ถึง" style="width:90px;" value="${escapeHtml(filters.amtMax||'')}" oninput="onAmtRangeInput()"></div></div>
+    <button class="btn btn-ghost btn-sm" onclick="filters={project:'',assignee:'',status:'',priority:'',tag:'',due:'',fiscalYear:'',q:'',amtMin:'',amtMax:''}; renderAll()">ล้างตัวกรอง</button>
   `;
 }
 
@@ -973,7 +1004,7 @@ const DUE_GROUPS = {
   'soon-after':     {state:'soon', phase:'after',  title:'ต้องส่งเบิกจ่ายภายใน 5 วันทำการหลังตรวจรับ (เหลือ ≤ 2 วันทำการ)', short:'ใกล้ครบกำหนด — ส่งเบิกจ่ายหลังตรวจรับ'}
 };
 function bannerFilter(k){
-  filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:k, fiscalYear:'', q:'' };
+  filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:k, fiscalYear:'', q:'', amtMin:'', amtMax:'' };
   renderAll();
   document.getElementById('taskListCard').scrollIntoView({behavior:'smooth', block:'start'});
 }
@@ -1001,7 +1032,7 @@ function renderStatGrid(){
   `;
 }
 function statCardClick(kind){
-  filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:'', fiscalYear:'', q:'' };
+  filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:'', fiscalYear:'', q:'', amtMin:'', amtMax:'' };
   if(kind==='done') filters.due = 'done';
   else if(kind==='inspected') filters.due = 'inspected';
   else if(kind==='overdue') filters.due = 'overdue';
@@ -1027,6 +1058,7 @@ function renderTaskTable(){
     const ds = dueState(t);
     const rowClass = ds==='overdue' ? 'overdue' : ds==='soon' ? 'soon' : '';
     const dueTag = dueTagHtml(t);
+    const amtHit = !!(filters.q && filters.q.trim()) && amountQueryHit(t, filters.q);
     return `<tr class="${rowClass}">
       ${canBulk?`<td class="bulk-col"><input type="checkbox" class="bulk-chk" data-id="${t.id}" ${BULK_SEL[t.id]?'checked':''} onchange="bulkToggle('${t.id}', this.checked)" title="เลือกงานนี้"></td>`:''}
       <td><div class="title-cell">${escapeHtml(t.title)}</div><div class="docnum">${escapeHtml(t.docNumber||'-')}</div></td>
@@ -1039,14 +1071,15 @@ function renderTaskTable(){
         </select>
       </td>
       <td class="mono" style="font-size:12px;">${t.dueDate||'-'}${dueTag}</td>
-      <td class="mono" style="font-size:12px;text-align:right;">${fmtMoney(t.amount)}</td>
+      <td class="mono" style="font-size:12px;text-align:right;${amtHit?'background:#fff3b0;':''}"${amtHit?' title="ตรงกับยอดเงินที่ค้นหา"':''}>${fmtMoney(t.amount)}</td>
       <td class="row-actions">
         <button class="btn-text edit" onclick="openModal('${t.id}')">ดู/แก้ไข</button>
         <button class="btn-text danger" onclick="deleteTask('${t.id}')">ลบ</button>
       </td>
     </tr>`;
   }).join('');
-  el.innerHTML = `<thead><tr>${canBulk?'<th class="bulk-col"></th>':''}<th>เลขที่เอกสาร / ชื่องาน</th><th>โปรเจกต์</th><th>ผู้รับผิดชอบ</th><th>ความสำคัญ</th><th>สถานะ</th><th>กำหนดส่ง</th><th>ยอดเงิน</th><th></th></tr></thead><tbody>${rows}</tbody>`;
+  el.innerHTML = `<thead><tr>${canBulk?'<th class="bulk-col"></th>':''}<th>เลขที่เอกสาร / ชื่องาน</th><th>โปรเจกต์</th><th>ผู้รับผิดชอบ</th><th>ความสำคัญ</th><th>สถานะ</th><th>กำหนดส่ง</th><th>ยอดเงิน</th><th></th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td colspan="${canBulk?7:6}" style="text-align:right;font-weight:600;font-size:12px;">รวม ${tasks.length} งาน (ตามตัวกรอง)</td><td class="mono" id="filteredTotal" style="font-size:12px;text-align:right;font-weight:600;">${fmtMoney(tasks.reduce((a,t)=>a+(Number(t.amount)||0),0))}</td><td></td></tr></tfoot>`;
 }
 
 /* ===== ปรับสถานะหลายงานพร้อมกัน (เฉพาะผู้มีสิทธิ์แก้ไข) =====
@@ -1302,7 +1335,7 @@ async function resetToSampleData(){
   if(!confirm('ล้างข้อมูลทั้งหมดและเริ่มด้วยข้อมูลตัวอย่างใหม่หรือไม่? การกระทำนี้ไม่สามารถย้อนกลับได้')) return;
   DATA = seedData();
   await saveData();
-  filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:'', fiscalYear:'', q:'' };
+  filters = { project:'', assignee:'', status:'', priority:'', tag:'', due:'', fiscalYear:'', q:'', amtMin:'', amtMax:'' };
   renderFormOptions();
   renderAll();
   alert('เริ่มข้อมูลตัวอย่างใหม่เรียบร้อยแล้ว');
