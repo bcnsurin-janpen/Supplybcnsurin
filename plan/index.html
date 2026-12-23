@@ -315,7 +315,7 @@ function save(){
 }
 let FY = currentFY();
 let TAB = 'dash';
-let UI = {chkFilter:'all',chkSearch:'',resProject:'',repType:'summary',repProject:''};
+let UI = {chkFilter:'all',chkSearch:'',resProject:'',repType:'summary',repProject:'',repQ:''};
 
 /* ================= helpers ================= */
 function todayISO(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -1122,13 +1122,30 @@ function vReport(){
    ${t==='summary'||t==='ledger'?`<label>โครงการ <select id="repProj"><option value="">ทุกโครงการ</option>${ps.map(p=>`<option value="${p.id}" ${UI.repProject===p.id?'selected':''}>${esc(p.name.slice(0,80))}</option>`).join('')}</select></label>`:''}
    ${t==='result'?`<label>แบบ <select id="repFund">${[['all','1. ผลรวมทั้งโครงการ'],['budget',`2. เงินงบประมาณ (${S.settings.budgetFunds.join('/')})`],['income','3. เงินนอกงบประมาณ (เงินรายได้)']].map(([k,x])=>`<option value="${k}" ${(UI.repFund||'all')===k?'selected':''}>${x}</option>`).join('')}</select></label><button class="btn pri" data-act="resXls3">ส่งออก Excel ครบ 3 แบบ</button>`:''}
    <span class="grow"></span><button class="btn" data-act="repPrint">พิมพ์</button><button class="btn" data-act="repXls">ส่งออก Excel</button></div>
-   <div style="overflow-x:auto;margin-top:10px">${repHTML(false)}</div></div>`;
+   ${t!=='checks'?`<div class="row" style="margin-top:8px"><input type="search" id="repQ" placeholder="ค้นหาชื่อโครงการ / รหัส / ผู้รับผิดชอบ / ชื่อรายการ" value="${esc(UI.repQ)}" style="min-width:0;flex:1 1 260px" autocomplete="off"><span class="small muted" id="repCnt">${esc(repCntTxt())}</span></div>`:''}
+   <div id="repOut" style="overflow-x:auto;margin-top:10px">${repHTML(false)}</div></div>`;
 }
+/* ค้นหาในรายงาน (สรุปค่าใช้จ่าย · ทะเบียนคุม · ผลตามแผน) ใช้คำค้นเดียวกัน UI.repQ
+   ค้นจากชื่อโครงการ รหัส หน่วยงาน ผู้รับผิดชอบ และชื่อรายการ (ทุกคำต้องพบ) */
+function repTok(){return UI.repType==='checks'?[]:thNorm(UI.repQ||'').toLowerCase().split(' ').filter(Boolean)}
+function repMatch(p){const ts=repTok();if(!ts.length)return true;const h=spHay(p);return ts.every(function(t){return h.indexOf(t)>=0})}
+function repBase(){const t=UI.repType;let ps=fyProjects().filter(p=>inPlan(p)&&!p.cancelled);
+  if((t==='summary'||t==='ledger')&&UI.repProject)ps=ps.filter(p=>p.id===UI.repProject);
+  if(t==='result'){const mode=UI.repFund||'all';ps=ps.filter(p=>activeItems(p).some(i=>mode==='all'?true:mode==='income'?!isBudgetFund(i.fund):isBudgetFund(i.fund)))}
+  return ps}
+function repCntTxt(){const all=repBase(),ts=repTok();if(!ts.length)return all.length+' โครงการ';return 'พบ '+all.filter(repMatch).length+' จาก '+all.length+' โครงการ'}
 function repData(){
   const t=UI.repType;let ps=fyProjects().filter(p=>inPlan(p)&&!p.cancelled);
   if((t==='summary'||t==='ledger')&&UI.repProject)ps=ps.filter(p=>p.id===UI.repProject);
-  return ps;
+  return ps.filter(repMatch);
 }
+function repSearchNow(v){UI.repQ=v;const o=document.getElementById('repOut'),c=document.getElementById('repCnt');if(!o){render();return}o.innerHTML=repHTML(false);if(c)c.textContent=repCntTxt()}
+document.addEventListener('input',function(e){if(e.target.id==='repQ')repSearchNow(e.target.value)});
+document.addEventListener('compositionend',function(e){if(e.target.id==='repQ')repSearchNow(e.target.value)});
+document.addEventListener('search',function(e){if(e.target.id==='repQ')repSearchNow(e.target.value)},true);
+document.addEventListener('keydown',function(e){if(e.target.id!=='repQ')return;
+  if(e.key==='Enter'){e.preventDefault();repSearchNow(e.target.value);const n=repBase().filter(repMatch).length;toast(repTok().length?(n?'พบ '+n+' โครงการ':'ไม่พบโครงการที่ตรงกับคำค้น'):'แสดงทุกโครงการ')}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();e.target.value='';repSearchNow('')}},true);
 function repTables(){ // returns [{title, sub, head:[[...]], rows:[[...]], numCols:Set}]
   const t=UI.repType;const ps=repData();const out=[];const asof='ข้อมูล ณ '+thDate(todayISO(),true);
   if(t==='summary'){
@@ -1158,7 +1175,7 @@ function resultOf(i){const xs=S.purchases.filter(x=>x.itemId===i.id);const u=use
   return {ok,note,xs,u}}
 function puLines(x){const L=(x.lines||[]).filter(l=>(l.name||'').trim()||num(l.price));return L.length?L:[{name:(x.desc||'').replace(/\s*จำนวน\s*\d+\s*รายการ$/,''),qty:null,unit:'',price:null,_whole:true}]}
 function resultTable(mode){ // mode: all | budget | income
-  const ps=fyProjects().filter(p=>inPlan(p)&&!p.cancelled);const rows=[];let k=0;const fy=FY;
+  const ps=fyProjects().filter(p=>inPlan(p)&&!p.cancelled).filter(repMatch);const rows=[];let k=0;const fy=FY;
   const pick=i=>mode==='all'?true:mode==='income'?!isBudgetFund(i.fund):isBudgetFund(i.fund);
   let tb=0,tu=0,tv=0;
   ps.forEach(p=>{const its=activeItems(p).filter(pick);if(!its.length)return;k++;let first=true;
@@ -1181,7 +1198,7 @@ function resultTable(mode){ // mode: all | budget | income
           if(l.note)rows.push(['','','','      '+l.note,'','','','','','','',''])}));
       }})});
   const title=`รายงานผลตามแผนปฏิบัติการจัดซื้อจัดจ้าง หน่วยงานในสังกัดสถาบันพระบรมราชชนก ประจำปีงบประมาณ พ.ศ. ${fy}`;
-  const sub=[`หน่วยงาน ${S.settings.org}`];if(mode==='budget')sub.push(`จัดซื้อจัดจ้างด้วยเงินงบประมาณรายจ่าย (${S.settings.budgetFunds.join('/')}) ประจำปีงบประมาณ พ.ศ. ${fy}`);if(mode==='income')sub.push(`จัดซื้อจัดจ้างด้วยเงินนอกงบประมาณรายจ่าย (เงินรายได้) ประจำปีงบประมาณ พ.ศ. ${fy}`);
+  const sub=[`หน่วยงาน ${S.settings.org}`];if(mode==='budget')sub.push(`จัดซื้อจัดจ้างด้วยเงินงบประมาณรายจ่าย (${S.settings.budgetFunds.join('/')}) ประจำปีงบประมาณ พ.ศ. ${fy}`);if(mode==='income')sub.push(`จัดซื้อจัดจ้างด้วยเงินนอกงบประมาณรายจ่าย (เงินรายได้) ประจำปีงบประมาณ พ.ศ. ${fy}`);if(repTok().length)sub.push('กรองตามคำค้น: '+thNorm(UI.repQ));
   const tail=['ไม่เป็นไปตามแผน/(อธิบายสาเหตุพอสังเขป)'];
   if(mode==='all'){rows.push(['','รวมทั้งสิ้น','','','','','','','','','','',r2(tv),r2(tb),r2(tu),r2(tb-tu),'','','']);
     return {title,sub:sub.join(' · '),titles:[title,...sub],head:['ลำดับ','ชื่อโครงการ','หมวดเงิน','กิจกรรมที่','ระยะที่','ผู้ขาย/ผู้รับจ้าง','รายการที่จัดซื้อจัดจ้าง','จำนวน','หน่วยนับ','ราคา/หน่วย','ราคารวม','ภาษี','ราคารวมภาษี','งบประมาณ (บาท) (ประมาณการ)','วงเงินที่จัดซื้อจัดจ้าง (บาท) (ใช้จริง)','งบประมาณคงเหลือ (บาท)','วิธีการจัดซื้อจัดจ้าง','เป็นไปตามแผน',...tail],rows,sumLast:true,sheet:`ผลโครงการ ${fy}`}}
@@ -1189,7 +1206,7 @@ function resultTable(mode){ // mode: all | budget | income
   return {title,sub:sub.join(' · '),titles:[title,...sub],head:['ลำดับ','ชื่อโครงการ','ผู้ประกอบการที่ได้รับการคัดเลือก (ชื่อบุคคล/นิติบุคคล)','รายการที่จัดซื้อจัดจ้าง','จำนวน','หน่วยนับ','งบประมาณ (บาท) (ประมาณการ)','วงเงินที่จัดซื้อจัดจ้าง (บาท) (ใช้จริง)','งบประมาณคงเหลือ (บาท)','วิธีการจัดซื้อจัดจ้าง','เป็นไปตามแผน',...tail],rows,sumLast:true,sheet:mode==='income'?`ผลเงินรายได้${fy}`:`ผลเงินงบ${fy}`}}
 function cellHTML(v,isMoney){if(typeof v==='number')return `<td class="n">${isMoney?money(v):v}</td>`;return `<td>${esc(v).replace(/\n/g,'<br>')}</td>`}
 function repHTML(printMode){
-  const ts=repTables();if(!ts.length)return '<div class="empty">ไม่มีข้อมูล</div>';
+  const ts=repTables();if(!ts.length)return '<div class="empty">'+(repTok().length?'ไม่พบโครงการที่ตรงกับคำค้น':'ไม่มีข้อมูล')+'</div>';
   return ts.map((t,ti)=>`<div class="${printMode&&ti<ts.length-1&&UI.repType!=='ledger'?'pb':''}" style="margin-bottom:18px">
    <div class="${printMode?'ptitle':''}" style="${printMode?'':'font-weight:600'}">${esc(t.title)}</div><div class="${printMode?'ptitle':'small muted'}" style="${printMode?'font-weight:400':''}">${esc(t.sub)}</div>
    <table class="${printMode?'':'t'}"><tr>${t.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>
