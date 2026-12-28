@@ -54,7 +54,7 @@ function RestStore(cfg) {
   function keep(x) { S = x; try { if (x) g.sessionStorage.setItem('saf-s', JSON.stringify(x)); else g.sessionStorage.removeItem('saf-s'); } catch (e) { /* ไม่มีที่เก็บ ใช้ในหน่วยความจำ */ } }
   function msg(t) { t = String(t || ''); if (/Invalid login/i.test(t)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'; if (/row-level security/i.test(t)) return 'บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้'; if (/duplicate key/i.test(t)) return 'มีผู้อื่นบันทึกรายการนี้ก่อนแล้ว กรุณาโหลดใหม่'; if (/foreign key/i.test(t)) return 'ลบไม่ได้ เพราะมีข้อมูลอื่นใช้อยู่'; if (/different from the old/i.test(t)) return 'รหัสใหม่ต้องไม่ซ้ำรหัสเดิม'; return t || 'เกิดข้อผิดพลาด'; }
   function raw(method, path, body, headers) {
-    var h = { apikey: cfg.key, 'Content-Type': 'application/json' }; if (S) h.Authorization = 'Bearer ' + S.access_token; Object.keys(headers || {}).forEach(function (k) { h[k] = headers[k]; });
+    var h = { apikey: cfg.key }; if (body !== undefined) h['Content-Type'] = 'application/json'; if (S) h.Authorization = 'Bearer ' + S.access_token; Object.keys(headers || {}).forEach(function (k) { h[k] = headers[k]; });
     return fetch(cfg.url + path, { method: method, headers: h, body: body === undefined ? undefined : body instanceof g.Blob ? body : JSON.stringify(body) }).catch(function () { throw new Error('เชื่อมต่อไม่ได้ ตรวจสัญญาณอินเทอร์เน็ต ค่าที่กรอกยังอยู่ในเครื่องนี้'); });
   }
   function out(r) { return r.text().then(function (t) { var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { j = null; } if (!r.ok) { var e2 = new Error(msg(j && (j.message || j.msg || j.error_description || j.error))); e2.status = r.status; throw e2; } return j; }); }
