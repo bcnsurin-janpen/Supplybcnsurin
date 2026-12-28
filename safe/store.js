@@ -42,6 +42,7 @@ function DemoStore(seed) {
       save(); return ok(o);
     },
     updateFix: function (id, v) { var f = by(db.fixes, id); Object.keys(v).forEach(function (k) { f[k] = v[k]; }); save(); return ok(f); },
+    evidence: { add: function (r) { if (!db.evidence) db.evidence = []; var o = clone(r); o.id = ++db.seq; o.by_name = 'ผู้ทดลองใช้'; o.by_email = ''; o.created_at = new Date().toISOString(); if (o.kind === 'image' || o.kind === 'pdf') o.path = 'demo'; db.evidence.push(o); save(); return ok(o); }, open: function (r) { return ok(r.url || r.thumb); }, remove: function (r) { db.evidence = db.evidence.filter(function (x) { return x.id !== r.id; }); save(); return ok(null); } },
     setSize: function (id, w, d) { var p = by(db.points, id); p.width_m = w; p.depth_m = d; save(); return ok(p); },
     upsert: function (t, row, isNew) { if (isNew) { if (t !== 'points') row.id = ++db.seq; db[t].push(clone(row)); } else { var x = by(db[t], row.id); Object.keys(row).forEach(function (k) { x[k] = row[k]; }); } save(); return ok(row); },
     publicRoom: function (id) { var p = by(db.points, id); if (!p || p.kind !== 'light_area') return ok(null); var L = db.results.filter(function (r) { return r.point_id === id && by(db.rounds, r.round_id).status === 'ปิดรอบ'; }).sort(function (a, b) { return a.measured_at < b.measured_at ? 1 : -1; })[0]; return ok({ bld: p.bld, flr: p.flr, name: p.name, std1: p.std1, std2: p.std2, last: L ? { date: L.measured_at.slice(0, 10), v1: L.calc.v1, v2: L.calc.v2, result: L.result } : null }); }
@@ -54,9 +55,12 @@ function RestStore(cfg) {
   function msg(t) { t = String(t || ''); if (/Invalid login/i.test(t)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'; if (/row-level security/i.test(t)) return 'บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้'; if (/duplicate key/i.test(t)) return 'มีผู้อื่นบันทึกรายการนี้ก่อนแล้ว กรุณาโหลดใหม่'; if (/foreign key/i.test(t)) return 'ลบไม่ได้ เพราะมีข้อมูลอื่นใช้อยู่'; if (/different from the old/i.test(t)) return 'รหัสใหม่ต้องไม่ซ้ำรหัสเดิม'; return t || 'เกิดข้อผิดพลาด'; }
   function raw(method, path, body, headers) {
     var h = { apikey: cfg.key, 'Content-Type': 'application/json' }; if (S) h.Authorization = 'Bearer ' + S.access_token; Object.keys(headers || {}).forEach(function (k) { h[k] = headers[k]; });
-    return fetch(cfg.url + path, { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }).catch(function () { throw new Error('เชื่อมต่อไม่ได้ ตรวจสัญญาณอินเทอร์เน็ต ค่าที่กรอกยังอยู่ในเครื่องนี้'); });
+    return fetch(cfg.url + path, { method: method, headers: h, body: body === undefined ? undefined : body instanceof g.Blob ? body : JSON.stringify(body) }).catch(function () { throw new Error('เชื่อมต่อไม่ได้ ตรวจสัญญาณอินเทอร์เน็ต ค่าที่กรอกยังอยู่ในเครื่องนี้'); });
   }
   function out(r) { return r.text().then(function (t) { var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { j = null; } if (!r.ok) { var e2 = new Error(msg(j && (j.message || j.msg || j.error_description || j.error))); e2.status = r.status; throw e2; } return j; }); }
+  // Storage แจ้งโทเคนหมดอายุด้วยรหัสอื่นที่ไม่ใช่ 401 จึงต่ออายุก่อนเรียก
+  function fresh() { var x = 0; try { x = JSON.parse(g.atob(S.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp; } catch (q) { x = 0; } if (!S || !S.refresh_token || x * 1000 > Date.now() + 60000) return Promise.resolve(); return raw('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: S.refresh_token }, { Authorization: 'Bearer ' + cfg.key }).then(function (r) { if (!r.ok) { keep(null); throw new Error('หมดเวลาใช้งาน กรุณาเข้าสู่ระบบใหม่'); } return r.json(); }).then(keep); }
+  var BK = '/storage/v1/object/';
   function call(m, p, b, h) { return raw(m, p, b, h).then(function (r) { if (r.status === 401 && S && S.refresh_token) { return raw('POST', '/auth/v1/token?grant_type=refresh_token', { refresh_token: S.refresh_token }, { Authorization: 'Bearer ' + cfg.key }).then(function (q) { if (!q.ok) { keep(null); throw new Error('หมดเวลาใช้งาน กรุณาเข้าสู่ระบบใหม่'); } return q.json(); }).then(function (n) { keep(n); return raw(m, p, b, h); }); } return r; }).then(out); }
   function all(t, order) { var a = []; function page() { return call('GET', '/rest/v1/' + t + '?select=*&order=' + order + '&limit=1000&offset=' + a.length).then(function (x) { a = a.concat(x); return x.length === 1000 ? page() : a; }); } return page(); }
   var RET = { Prefer: 'return=representation' };
@@ -69,7 +73,18 @@ function RestStore(cfg) {
     recover: function (e) { return raw('POST', '/auth/v1/recover', { email: e }, { Authorization: 'Bearer ' + cfg.key }).then(out); },
     setPassword: function (p) { return call('PUT', '/auth/v1/user', { password: p }); },
     logout: function () { return call('POST', '/auth/v1/logout', {}).catch(function () { return null; }).then(function () { keep(null); }); },
-    load: function () { if (who && who.role === 'reader') return call('POST', '/rest/v1/rpc/saf_reader_data', {}); return Promise.all([all('saf_points', 'kind,no'), all('saf_meters', 'id'), all('saf_rounds', 'id'), all('saf_results', 'id'), all('saf_fixes', 'id')]).then(function (a) { return { points: a[0], meters: a[1], rounds: a[2], results: a[3], fixes: a[4] }; }); },
+    load: function () { if (who && who.role === 'reader') return call('POST', '/rest/v1/rpc/saf_reader_data', {}); return Promise.all([all('saf_points', 'kind,no'), all('saf_meters', 'id'), all('saf_rounds', 'id'), all('saf_results', 'id'), all('saf_fixes', 'id'), all('saf_evidence', 'id').catch(function (x) { if (x.status !== 404) throw x; return null; })]).then(function (a) { return { points: a[0], meters: a[1], rounds: a[2], results: a[3], fixes: a[4], evidence: a[5], noEv: !a[5] }; }); },
+    evidence: {
+      add: function (r, blob) {
+        var o = clone(r); if (blob) { var a = new Uint8Array(16); g.crypto.getRandomValues(a); o.path = (r.round_id ? 'r' + r.round_id : 'doc') + '/' + [].map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('') + (r.kind === 'pdf' ? '.pdf' : '.jpg'); }
+        return call('POST', '/rest/v1/saf_evidence', o, RET).then(one).then(function (row) {
+          if (!blob) return row;
+          return fresh().then(function () { return call('POST', BK + 'saf-evidence/' + o.path, blob, { 'Content-Type': r.kind === 'pdf' ? 'application/pdf' : 'image/jpeg' }); }).then(function () { return row; }, function (x) { return call('DELETE', '/rest/v1/saf_evidence?id=eq.' + row.id).catch(function () { return null; }).then(function () { throw x; }); });
+        });
+      },
+      open: function (r, dl) { if (r.kind === 'link') return Promise.resolve(r.url); return fresh().then(function () { return call('POST', BK + 'sign/saf-evidence/' + r.path, { expiresIn: 300 }); }).then(function (x) { return cfg.url + '/storage/v1' + x.signedURL + (dl ? '&download=' + encodeURIComponent(dl) : ''); }); },
+      remove: function (r) { return fresh().then(function () { return r.path ? call('DELETE', BK + 'saf-evidence/' + r.path).catch(function (x) { if (!/not.?found/i.test(x.message)) throw x; }) : null; }).then(function () { return call('DELETE', '/rest/v1/saf_evidence?id=eq.' + r.id, undefined, RET).then(one); }); }
+    },
     saveResult: function (r) { var b = { input: r.input, measured_at: r.measured_at, note: r.note || '' }; if (r.id) { b.version = r.version + 1; return call('PATCH', '/rest/v1/saf_results?id=eq.' + r.id, b, RET).then(one); } b.round_id = r.round_id; b.point_id = r.point_id; b.attempt = r.attempt; return call('POST', '/rest/v1/saf_results', b, RET).then(one); },
     updateFix: function (id, v) { return call('PATCH', '/rest/v1/saf_fixes?id=eq.' + id, v, RET).then(one); },
     setSize: function (id, w, d) { return call('POST', '/rest/v1/rpc/saf_set_size', { p_id: id, p_w: w, p_d: d }); },
