@@ -90,7 +90,7 @@ function report(topic, round, points, results, meters) {
   function T(cls, ws, head, rows) { return '<table class="b ' + cls + '"><thead>' + head(ws) + '</thead><tbody>' + rows + '</tbody></table>'; }
   function H(cells) { return function (ws) { return '<tr>' + cells.map(function (c, i) { return '<th width="' + ws[i] + '%">' + c + '</th>'; }).join('') + '</tr>'; }; }
   function H2(cols) { return function (ws) { var i = 0, a = '', b = ''; cols.forEach(function (c) { if (c.length === 1) { a += '<th rowspan="2" width="' + ws[i] + '%">' + c[0] + '</th>'; i++; return; } var w = 0; c.slice(1).forEach(function (x) { b += '<th width="' + ws[i] + '%">' + x + '</th>'; w += ws[i++]; }); a += '<th colspan="' + (c.length - 1) + '" width="' + w + '%">' + c[0] + '</th>'; }); return '<tr>' + a + '</tr><tr>' + b + '</tr>'; }; }
-  function pick(k) { return points.filter(function (p) { return p.kind === k && (p.active || L[p.id]); }).sort(function (a, b) { return a.no - b.no; }); }
+  function pick(k) { return points.filter(function (p) { return p.kind === k && (round.status !== 'ปิดรอบ' && p.active || L[p.id]); }).sort(function (a, b) { return a.no - b.no; }); }
   function at(r) { if (!r) return '☐ ช่วงกลางวัน<br>เวลา ............ น.'; var b = bkk(r.measured_at); return '☑ ช่วง' + (b.h >= 6 && b.h < 18 ? 'กลางวัน' : 'กลางคืน') + '<br>เวลา ' + th(b.time.replace(':', '.')) + ' น.'; }
   function s(p, r) { return r && r.snap && r.snap.name ? r.snap : p; }
   function res(r) { return !r ? '' : topic === 'แสง' ? (r.result === 'ผ่าน' ? 'เป็นไปตามเกณฑ์' : 'ไม่เป็นไปตามเกณฑ์') : (r.result === 'ผ่าน' ? 'ไม่เกินเกณฑ์' : 'เกินเกณฑ์'); }

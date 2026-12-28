@@ -49,7 +49,7 @@ function DemoStore(seed) {
 }
 
 function RestStore(cfg) {
-  var S = null; try { S = JSON.parse(g.sessionStorage.getItem('saf-s') || 'null'); } catch (e) { S = null; }
+  var who = null, S = null; try { S = JSON.parse(g.sessionStorage.getItem('saf-s') || 'null'); } catch (e) { S = null; }
   function keep(x) { S = x; try { if (x) g.sessionStorage.setItem('saf-s', JSON.stringify(x)); else g.sessionStorage.removeItem('saf-s'); } catch (e) { /* ไม่มีที่เก็บ ใช้ในหน่วยความจำ */ } }
   function msg(t) { t = String(t || ''); if (/Invalid login/i.test(t)) return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'; if (/row-level security/i.test(t)) return 'บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้'; if (/duplicate key/i.test(t)) return 'มีผู้อื่นบันทึกรายการนี้ก่อนแล้ว กรุณาโหลดใหม่'; if (/foreign key/i.test(t)) return 'ลบไม่ได้ เพราะมีข้อมูลอื่นใช้อยู่'; if (/different from the old/i.test(t)) return 'รหัสใหม่ต้องไม่ซ้ำรหัสเดิม'; return t || 'เกิดข้อผิดพลาด'; }
   function raw(method, path, body, headers) {
@@ -64,12 +64,12 @@ function RestStore(cfg) {
   function strip(r) { var o = clone(r); ['report_due_on', 'updated_at', 'updated_by'].forEach(function (k) { delete o[k]; }); return o; }
   return {
     demo: false,
-    session: function () { return S ? call('POST', '/rest/v1/rpc/chk_me', {}) : Promise.resolve(null); },
+    session: function () { return S ? call('POST', '/rest/v1/rpc/saf_me', {}).catch(function (x) { if (x.status !== 404) throw x; return call('POST', '/rest/v1/rpc/chk_me', {}); }).then(function (m) { who = m; return m; }) : Promise.resolve(null); },
     login: function (e, p) { return raw('POST', '/auth/v1/token?grant_type=password', { email: e, password: p }, { Authorization: 'Bearer ' + cfg.key }).then(out).then(function (s) { keep(s); }); },
     recover: function (e) { return raw('POST', '/auth/v1/recover', { email: e }, { Authorization: 'Bearer ' + cfg.key }).then(out); },
     setPassword: function (p) { return call('PUT', '/auth/v1/user', { password: p }); },
     logout: function () { return call('POST', '/auth/v1/logout', {}).catch(function () { return null; }).then(function () { keep(null); }); },
-    load: function () { return Promise.all([all('saf_points', 'kind,no'), all('saf_meters', 'id'), all('saf_rounds', 'id'), all('saf_results', 'id'), all('saf_fixes', 'id')]).then(function (a) { return { points: a[0], meters: a[1], rounds: a[2], results: a[3], fixes: a[4] }; }); },
+    load: function () { if (who && who.role === 'reader') return call('POST', '/rest/v1/rpc/saf_reader_data', {}); return Promise.all([all('saf_points', 'kind,no'), all('saf_meters', 'id'), all('saf_rounds', 'id'), all('saf_results', 'id'), all('saf_fixes', 'id')]).then(function (a) { return { points: a[0], meters: a[1], rounds: a[2], results: a[3], fixes: a[4] }; }); },
     saveResult: function (r) { var b = { input: r.input, measured_at: r.measured_at, note: r.note || '' }; if (r.id) { b.version = r.version + 1; return call('PATCH', '/rest/v1/saf_results?id=eq.' + r.id, b, RET).then(one); } b.round_id = r.round_id; b.point_id = r.point_id; b.attempt = r.attempt; return call('POST', '/rest/v1/saf_results', b, RET).then(one); },
     updateFix: function (id, v) { return call('PATCH', '/rest/v1/saf_fixes?id=eq.' + id, v, RET).then(one); },
     setSize: function (id, w, d) { return call('POST', '/rest/v1/rpc/saf_set_size', { p_id: id, p_w: w, p_d: d }); },
