@@ -121,11 +121,17 @@ function report(topic, round, points, results, meters) {
   }
   return cover + h + sign() + '</div>';
 }
+/* เกณฑ์ที่เลือกได้ตอนเพิ่มจุดตรวจ (ค่าจริงกำหนดที่ฐานข้อมูล) */
+var TYPES = {
+  light_area: [['room', 'ห้องทำงาน ห้องเรียน ห้องประชุม โรงอาหาร', 300, 150], ['store', 'คลังสินค้า ห้องควบคุม ห้องสวิตช์', 200, 100], ['walk', 'ทางเดินหรือบันไดในอาคาร', 100, 50], ['wc', 'ห้องสุขา ห้องเก็บของ บริเวณต้อนรับ', 100, 50], ['out', 'ลานจอดรถ ทางเดินหรือบันไดนอกอาคาร', 50, 25], ['rest', 'ห้องพักผ่อน ห้องพักฟื้น', 50, 25]],
+  light_spot: [['office', 'งานสำนักงาน งานคอมพิวเตอร์', 400], ['copy', 'งานคัดลอกข้อมูล หรือเตรียมปรุงอาหาร', 300], ['weld', 'งานเชื่อมเหล็ก งานหยาบ', 200], ['proof', 'งานพิสูจน์อักษร', 500], ['draw', 'งานออกแบบเขียนแบบด้วยมือ', 600]]
+};
 /* ที่มาของเกณฑ์แต่ละจุด ตามประกาศมาตรฐานความเข้มของแสงสว่าง 27 พ.ย. 2560 */
 function basis(p) {
   var n = p.name, w = p.work || '', a = Number(p.std1), b = Number(p.std2);
-  if (p.kind === 'light_spot') return a === 400 ? ['ตารางที่ ๒ งานประจำในสำนักงาน หรือออกแบบด้วยคอมพิวเตอร์ (๔๐๐ - ๕๐๐)', 0] : ['กำหนดโดยผู้ดูแลระบบ', 1];
+  if (p.kind === 'light_spot') return a === 400 ? ['ตารางที่ ๒ งานประจำในสำนักงาน หรือออกแบบด้วยคอมพิวเตอร์ (๔๐๐ - ๕๐๐)', 0] : { 200: ['ตารางที่ ๒ งานเชื่อมเหล็ก งานหยาบ (๒๐๐ - ๓๐๐)', 0], 300: ['ตารางที่ ๒ งานบันทึกและคัดลอกข้อมูล หรือเตรียมปรุงอาหาร (๓๐๐ - ๔๐๐)', 0], 500: ['ตารางที่ ๒ งานพิสูจน์อักษร (๕๐๐ - ๖๐๐)', 0], 600: ['ตารางที่ ๒ งานออกแบบและเขียนแบบด้วยมือ (๖๐๐ - ๗๐๐)', 0] }[a] || ['กำหนดโดยผู้ดูแลระบบ', 1];
   if (/ทางเดิน|บันได/.test(n + w) && a === 100 && b === 50) return ['ตารางที่ ๑ ภายในอาคาร: ทางเดิน บันได', 0];
+  if (a === 200 && b === 100) return ['ตารางที่ ๑ คลังสินค้า ห้องควบคุม ห้องสวิตช์', 0]; if (a === 100 && b === 50) return ['ตารางที่ ๑ ห้องสุขา ห้องเก็บของ บริเวณต้อนรับ', 0]; if (a === 50 && b === 25) return ['ตารางที่ ๑ ภายนอกอาคาร หรือห้องพักผ่อน', 0];
   if (a !== 300 || b !== 150) return ['กำหนดโดยผู้ดูแลระบบ', 1];
   if (/โรงอาหาร/.test(n)) return ['ตารางที่ ๑ โรงอาหาร', 0];
   if (/ตรวจรักษา/.test(w)) return ['ตารางที่ ๑ ห้องตรวจรักษา', 0];
@@ -156,6 +162,6 @@ function criteria(points, today) {
 function dur(m) { m = Math.round(m); var a = Math.floor(m / 60), b = m % 60; return (a ? th(a) + ' ชั่วโมง' : '') + (a && b ? ' ' : '') + (b || !a ? th(b) + ' นาที' : ''); }
 function round2(x) { return round(x, 2); }
 var CSS = "body,.doc{font-family:'TH SarabunPSK','TH Sarabun New',Sarabun,sans-serif;font-size:16pt;line-height:1.12;color:#000}.doc p{margin:0}.doc .c{text-align:center}.doc .r{text-align:right}.doc .in{margin-left:24pt}.doc .dot{border-bottom:1px dotted #000}.doc table{border-collapse:collapse;width:100%}.doc .b{margin:4pt 0 6pt}.doc .b td,.doc .b th{border:1px solid #000;padding:1pt 4pt;vertical-align:middle;font-size:15pt}.doc .b th{font-weight:normal;text-align:center}.doc .b thead{display:table-header-group}.doc tr{page-break-inside:avoid}.doc .sg{margin-top:22pt}.doc .sg td{text-align:center;width:50%;vertical-align:top}.doc .sg tr{page-break-inside:avoid}.doc .nt{font-size:14pt}.doc .P{font-size:15pt}.doc .P .b td,.doc .P .b th{font-size:14pt}.doc .P .sg{margin-top:12pt}.doc sup,.doc sub{font-size:.65em;line-height:0}.doc .hs td,.doc .hs th{font-size:13pt;padding:1pt 2pt}.doc .brk{page-break-before:always}";
-g.SafCore = { KINDS: KINDS, calc: calc, grid: grid, ring: ring, num: num, round: round, needText: needText, ADV: ADV, esc: esc, th: th, dateTh: dateTh, bkk: bkk, latest: latest, report: report, criteria: criteria, basis: basis, CSS: CSS, HEAT: HEAT };
+g.SafCore = { KINDS: KINDS, TYPES: TYPES, calc: calc, grid: grid, ring: ring, num: num, round: round, needText: needText, ADV: ADV, esc: esc, th: th, dateTh: dateTh, bkk: bkk, latest: latest, report: report, criteria: criteria, basis: basis, CSS: CSS, HEAT: HEAT };
 if (typeof module !== 'undefined') module.exports = g.SafCore;
 })(typeof window !== 'undefined' ? window : globalThis);
