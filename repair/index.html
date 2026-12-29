@@ -66,7 +66,7 @@ legend{font-weight:600;color:var(--acc);padding:0 6px}
 .hint{background:#fff8e6;border:1px solid #f1d8a0;border-radius:8px;padding:8px 12px;font-size:13.5px}
 .err{background:#fdecec;border-color:#efb4b4}
 .log{font-size:13px;color:var(--mute);margin:0;padding-left:18px}
-tr.sbcO td{background:#ffe1c2}td.sbcY,tr.sbcO td.sbcY{background:#fff3c4}tr.sbcD td{color:var(--mute)}.sbcLeg{display:inline-block;width:14px;height:14px;border:1px solid #c9b98a;vertical-align:-2px;margin:0 4px 0 10px}
+tr.sbcO td{background:#ffe1c2}td.sbcY,tr.sbcO td.sbcY{background:#fff3c4}td.sbcF{background:#ffe1c2}tr.sbcD td{color:var(--mute)}.sbcLeg{display:inline-block;width:14px;height:14px;border:1px solid #c9b98a;vertical-align:-2px;margin:0 4px 0 10px}
 .kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-bottom:12px}
 .kpi div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
 .kpi b{display:block;font-size:22px}
@@ -169,6 +169,7 @@ h3{margin:4px 0 10px;font-size:16px}
   <div class="card row noprint">
     <label>เดือน (ตามวันที่ช่างให้ความเห็น)<select id="sbcMonth"></select></label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="sbcShowDone"> แสดงงานที่ลงแล้ว</label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="sbcNoFix"> แสดงเฉพาะงานที่ยังไม่ระบุผู้ซ่อม</label>
     <span style="flex:1"></span>
     <button id="sbcXlsx">ส่งออก Excel</button>
     <button class="pri" id="sbcMark">ทำเครื่องหมายลง สบช. แล้ว</button>
@@ -286,7 +287,7 @@ h3{margin:4px 0 10px;font-size:16px}
         <label>ตำแหน่ง<input name="techPos"></label>
         <label>ความเห็นของช่าง<select name="techVerdict"><option value="">ยังไม่ระบุ</option><option value="fix">ซ่อมได้ (ช่างซ่อมเอง)</option><option value="nofix">ซ่อมไม่ได้ (ช่างซ่อมเองไม่ได้)</option></select></label>
         <label class="w2">กรณี<select name="techCase"></select></label>
-        <label class="w2">ผู้ซ่อม/ร้านซ่อม<input name="fixBy" autocomplete="off"><span class="mute" id="fixByHint"></span></label>
+        <label class="w2">ผู้ซ่อม/ร้านซ่อม<input name="fixBy" list="dlFixBy" autocomplete="off" placeholder="เลือกจากรายการ หรือพิมพ์ชื่อร้านใหม่"><span id="fixByHint" style="color:var(--warn);font-size:13px"></span></label>
         <label id="hireCostL">ค่าจ้างซ่อมจริง (บาท)<input type="number" name="hireCost" min="0" step="any"><span class="mute">กรอกภายหลังเมื่อได้ราคา</span></label>
         <label class="full">รายละเอียดความเห็นของช่าง<textarea name="techOpinion" placeholder="เช่น กลอนประตูหัก ต้องเปลี่ยนกลอนใหม่"></textarea></label>
       </div>
@@ -426,7 +427,7 @@ h3{margin:4px 0 10px;font-size:16px}
 </form>
 </dialog>
 
-<datalist id="dlStaff"></datalist><datalist id="dlUnits"></datalist><datalist id="dlStock"></datalist><datalist id="dlDepts"></datalist><datalist id="dlSections"></datalist><datalist id="dlBuildings"></datalist><datalist id="dlFloors"></datalist><datalist id="dlBrands"></datalist><datalist id="dlModels"></datalist><datalist id="dlUoms"></datalist><datalist id="dlVendors"></datalist><datalist id="dlAssets"></datalist>
+<datalist id="dlStaff"></datalist><datalist id="dlUnits"></datalist><datalist id="dlStock"></datalist><datalist id="dlDepts"></datalist><datalist id="dlSections"></datalist><datalist id="dlBuildings"></datalist><datalist id="dlFloors"></datalist><datalist id="dlBrands"></datalist><datalist id="dlModels"></datalist><datalist id="dlUoms"></datalist><datalist id="dlVendors"></datalist><datalist id="dlFixBy"></datalist><datalist id="dlAssets"></datalist>
 <div id="toast"></div>
 
 
@@ -1123,14 +1124,12 @@ function validate(o){
 }
 /* ผู้ซ่อม/ร้านซ่อม (r.fixBy) และค่าจ้างซ่อมจริง (r.hireCost) — ไม่บังคับกรอก */
 const FIXBY_SELF="ซ่อมเอง (ช่างวิทยาลัย)",SELF_CASES=["noparts","stock","buy"];
+/* ไม่เติมค่าให้อัตโนมัติ: ช่องว่างไว้ตามข้อมูลจริง และไม่แก้ค่าที่กรอกไว้แล้ว */
+const FIXBY_EMPTY_NOTE="ยังไม่ระบุผู้ซ่อม/ร้านซ่อม — ลงข้อมูลภายหลัง";
 function fixByUi(){
-  const c=$("[name=techCase]").value,f=$("[name=fixBy]"),hire=c==="hire";
-  if(SELF_CASES.includes(c)&&!f.value.trim())f.value=FIXBY_SELF;
-  if(!SELF_CASES.includes(c)&&f.value===FIXBY_SELF)f.value="";
-  if(hire)f.setAttribute("list","dlVendors");else f.removeAttribute("list");
-  f.placeholder=hire?"เลือกร้านจากรายการ หรือพิมพ์ชื่อร้านใหม่":"";
-  $("#fixByHint").textContent=hire?"รายชื่อร้านจากหน้าตั้งค่า พิมพ์ชื่อใหม่ได้":"";
-  $("#hireCostL").style.display=hire?"":"none";
+  const v=$("[name=fixBy]").value.trim();
+  $("#fixByHint").textContent=v?"":FIXBY_EMPTY_NOTE;
+  $("#hireCostL").style.display=v===FIXBY_SELF?"none":"";
 }
 const CASE_STATUS={dispose:"dispose",replace:"replace",hire:"waitHire",buy:"waitBuy"};
 function caseStatus(o){
@@ -1518,18 +1517,17 @@ const SBC_CASE={
   replace:{t:"ซ่อมไม่ได้ เสนอซื้อทดแทน/จำหน่าย",pending:true},
   dispose:{t:"ซ่อมไม่ได้ เสนอซื้อทดแทน/จำหน่าย",pending:true}
 };
-const SBC_PENDING_NOTE="รอ สบช. เพิ่มตัวเลือก",SBC_HIRE_NOTE="ค่าจ้างยังไม่ทราบ ลงเพิ่มเมื่อได้ราคา";
+const SBC_NOFIX_NOTE="ยังไม่ระบุผู้ซ่อม ลงข้อมูลภายหลัง",SBC_PENDING_NOTE="รอ สบช. เพิ่มตัวเลือก",SBC_HIRE_NOTE="ค่าจ้างยังไม่ทราบ ลงเพิ่มเมื่อได้ราคา";
 const sbcCan=()=>CLOUD.role()==="admin";
 const sbcDone=r=>!!(r.sbc&&r.sbc.done);
-const sbcHasHire=r=>r.techCase==="hire"&&r.hireCost!==""&&r.hireCost!=null&&isFinite(parseFloat(r.hireCost));
+/* ค่าจ้างซ่อมจริงนับเมื่อกรอกไว้ และผู้ซ่อมไม่ใช่ "ซ่อมเอง (ช่างวิทยาลัย)" */
+const sbcHasHire=r=>String(r.fixBy||"").trim()!==FIXBY_SELF&&r.hireCost!==""&&r.hireCost!=null&&isFinite(parseFloat(r.hireCost));
 function sbcCost(r){return Math.round((repairCost(r)+(sbcHasHire(r)?num(r.hireCost):0))*100)/100;}
 function dmy(iso){const p=pd(iso);return p?String(p.d).padStart(2,"0")+"/"+String(p.m).padStart(2,"0")+"/"+p.y:"";}
 function ymTh(ym){const[y,m]=String(ym).split("-").map(Number);return TM[m-1]+" "+(y+543);}
 function sbcFixBy(r){
   const f=String(r.fixBy||"").trim();if(f)return f;
-  if(SELF_CASES.includes(r.techCase))return FIXBY_SELF;
-  if(r.techCase==="hire"){const p=(r.parts||[]).find(x=>x.kind==="hire"&&x.vendor);if(p)return p.vendor;}
-  return "";
+  const p=(r.parts||[]).find(x=>x.kind==="hire"&&String(x.vendor||"").trim());return p?String(p.vendor).trim():"";
 }
 function sbcRow(r){
   const c=SBC_CASE[r.techCase]||null,notes=[];
@@ -1541,36 +1539,46 @@ function sbcRow(r){
   if(c&&c.pending)notes.push(SBC_PENDING_NOTE);
   if(!c)notes.push("ยังไม่ระบุกรณีของความเห็นช่าง");
   if(!String(r.assetNo||"").trim())notes.push("ไม่มีเลขครุภัณฑ์");
-  return {id:r.id,reg:r.regNo||"",asset:String(r.assetNo||"").trim(),name:r.itemName||"",memo:dmy(r.memoDate),tech:dmy(r.techDate),
+  const fb=sbcFixBy(r);if(!fb)notes.push(SBC_NOFIX_NOTE);
+  return {noFix:!fb,id:r.id,reg:r.regNo||"",asset:String(r.assetNo||"").trim(),name:r.itemName||"",memo:dmy(r.memoDate),tech:dmy(r.techDate),
     caseT:c?c.t:"",pending:!!(c&&c.pending)||!c,detail:(r.symptom||"")+(String(r.techOpinion||"").trim()?" / ความเห็นช่าง: "+r.techOpinion:""),
     cost:sbcCost(r),fixBy:sbcFixBy(r),note:notes.join(" · "),noAsset:!String(r.assetNo||"").trim()};
 }
 function sbcBase(){return DB.repairs.filter(r=>isAsset(r)&&r.techDate&&r.status!=="cancelled");}
 function sbcMonths(){const set=new Set(sbcBase().map(r=>r.techDate.slice(0,7)));set.add(todayISO().slice(0,7));return [...set].sort().reverse();}
-function sbcList(m,showDone){
-  return sbcBase().filter(r=>sbcDone(r)?(showDone&&(r.techDate.slice(0,7)===m||String(r.sbc.date||"").slice(0,7)===m)):r.techDate.slice(0,7)<=m)
+function sbcList(m,showDone,noFix){
+  return sbcBase().filter(r=>sbcDone(r)?(showDone&&(r.techDate.slice(0,7)===m||String(r.sbc.date||"").slice(0,7)===m)):r.techDate.slice(0,7)<=m).filter(r=>!noFix||!sbcFixBy(r))
     .sort((a,b)=>a.techDate.localeCompare(b.techDate)||regSort(a,b));
 }
-function sbcFixList(){return sbcBase().filter(r=>sbcDone(r)&&Math.abs(sbcCost(r)-num(r.sbc.cost))>0.004).sort((a,b)=>a.techDate.localeCompare(b.techDate));}
+/* สิ่งที่เปลี่ยนหลังลง สบช.: ค่าใช้จ่าย และผู้ซ่อม (เทียบผู้ซ่อมเฉพาะงานที่เก็บ fixBy ไว้ตอนทำเครื่องหมาย) */
+function sbcChanges(r){
+  if(!sbcDone(r))return [];const a=[],now=sbcCost(r),was=num(r.sbc.cost);
+  if(Math.abs(now-was)>0.004)a.push({k:"cost",t:"ค่าใช้จ่าย",was,now});
+  if(Object.prototype.hasOwnProperty.call(r.sbc,"fixBy")){const fw=String(r.sbc.fixBy||""),fn=sbcFixBy(r);if(fw!==fn)a.push({k:"fixBy",t:"ผู้ซ่อม",was:fw,now:fn});}
+  return a;
+}
+const sbcChgTxt=c=>c.k==="cost"?`ค่าใช้จ่าย ${money(c.was)} → ${money(c.now)} บาท`:`ผู้ซ่อม ${c.was||"(ว่าง)"} → ${c.now||"(ว่าง)"}`;
+function sbcFixList(){return sbcBase().filter(r=>sbcChanges(r).length).sort((a,b)=>a.techDate.localeCompare(b.techDate));}
+const sbcFilt=()=>sbcList(sbcM,$("#sbcShowDone").checked,$("#sbcNoFix").checked);
 let sbcM="",sbcSel=new Set();
 const SBC_HEAD=["ลำดับ","เลขทะเบียนคุม","เลขครุภัณฑ์","ชื่อครุภัณฑ์","วันที่ส่งซ่อม","วันที่ช่างให้ความเห็น","ประเภทการซ่อม","รายละเอียดปัญหา/อาการที่เสีย","ค่าใช้จ่าย (บาท)","ผู้ซ่อม/ร้านซ่อม","หมายเหตุ"];
 function renderSbc(){
   const box=$("#sbcBody"),ok=sbcCan();
-  ["#sbcMonth","#sbcShowDone","#sbcXlsx","#sbcMark"].forEach(x=>{$(x).disabled=!ok;});
+  ["#sbcMonth","#sbcShowDone","#sbcNoFix","#sbcXlsx","#sbcMark"].forEach(x=>{$(x).disabled=!ok;});
   if(!ok){box.innerHTML=`<div class="card hint">หน้านี้ใช้ได้เฉพาะเจ้าหน้าที่พัสดุ/ผู้ดูแลระบบ</div>`;return;}
   const ms=sbcMonths();if(!ms.includes(sbcM))sbcM=ms.includes(todayISO().slice(0,7))?todayISO().slice(0,7):ms[0];
   $("#sbcMonth").innerHTML=ms.map(m=>`<option value="${esc(m)}">${esc(ymTh(m))}</option>`).join("");$("#sbcMonth").value=sbcM;
-  const L=sbcList(sbcM,$("#sbcShowDone").checked),ids=new Set(L.map(r=>r.id));
+  const L=sbcFilt(),ids=new Set(L.map(r=>r.id));
   [...sbcSel].forEach(id=>{const r=byId(id);if(!ids.has(id)||!r||sbcDone(r))sbcSel.delete(id);});
-  const pend=L.filter(r=>!sbcDone(r)),cur=pend.filter(r=>r.techDate.slice(0,7)===sbcM).length,old=pend.length-cur,dn=L.length-pend.length;
+  const pend=L.filter(r=>!sbcDone(r)),nofix=pend.filter(r=>!sbcFixBy(r)).length,cur=pend.filter(r=>r.techDate.slice(0,7)===sbcM).length,old=pend.length-cur,dn=L.length-pend.length;
   const rows=L.map((r,i)=>{const x=sbcRow(r),d=sbcDone(r);
-    return `<tr class="${x.noAsset?"sbcO":""} ${d?"sbcD":""}"><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}" title="เปิดใบซ่อม">${esc(x.reg||"(ไม่มีเลข)")}</a></td><td>${esc(x.asset)}</td><td>${esc(x.name)}</td><td style="white-space:nowrap">${esc(x.memo)}</td><td style="white-space:nowrap">${esc(x.tech)}${r.techDate.slice(0,7)<sbcM?`<div class="mute">ค้างจาก ${esc(ymTh(r.techDate.slice(0,7)))}</div>`:""}</td><td class="${x.pending?"sbcY":""}">${esc(x.caseT)}</td><td>${esc(x.detail)}</td><td class="num">${money(x.cost)}</td><td>${esc(x.fixBy)}</td><td>${esc(x.note)}</td>`+
+    return `<tr class="${x.noAsset?"sbcO":""} ${d?"sbcD":""}"><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}" title="เปิดใบซ่อม">${esc(x.reg||"(ไม่มีเลข)")}</a></td><td>${esc(x.asset)}</td><td>${esc(x.name)}</td><td style="white-space:nowrap">${esc(x.memo)}</td><td style="white-space:nowrap">${esc(x.tech)}${r.techDate.slice(0,7)<sbcM?`<div class="mute">ค้างจาก ${esc(ymTh(r.techDate.slice(0,7)))}</div>`:""}</td><td class="${x.pending?"sbcY":""}">${esc(x.caseT)}</td><td>${esc(x.detail)}</td><td class="num">${money(x.cost)}</td><td class="${x.noFix?"sbcF":""}">${esc(x.fixBy)}</td><td>${esc(x.note)}</td>`+
       `<td style="text-align:center;white-space:nowrap">${d?`<div class="mute">ลงแล้ว ${esc(dmy(r.sbc.date))}${r.sbc.by?"<br>"+esc(r.sbc.by):""}</div><button class="sm danger" data-sbcundo="${esc(r.id)}">ยกเลิกเครื่องหมาย</button>`:`<input type="checkbox" data-sbcpick="${esc(r.id)}" ${sbcSel.has(r.id)?"checked":""} style="width:18px;height:18px">`}</td></tr>`;}).join("");
   const tot=L.reduce((a,r)=>a+sbcCost(r),0),F=sbcFixList();
-  box.innerHTML=`<p class="mute" id="sbcSum">ยังไม่ลง ${pend.length} รายการ (เดือน${esc(ymTh(sbcM))} ${cur} · ค้างจากเดือนก่อน ${old})${dn?` · ลงแล้ว ${dn} รายการ`:""} · เลือกไว้ ${sbcSel.size} รายการ <span class="sbcLeg" style="background:#fff3c4"></span>${esc(SBC_PENDING_NOTE)} <span class="sbcLeg" style="background:#ffe1c2"></span>ไม่มีเลขครุภัณฑ์</p>`+
+  box.innerHTML=`<p class="mute" id="sbcSum">ยังไม่ลง ${pend.length} รายการ (เดือน${esc(ymTh(sbcM))} ${cur} · ค้างจากเดือนก่อน ${old})${dn?` · ลงแล้ว ${dn} รายการ`:""} · <b id="sbcNoFixN" style="color:var(--warn)">ยังไม่ระบุผู้ซ่อม ${nofix} รายการ</b> · เลือกไว้ ${sbcSel.size} รายการ <span class="sbcLeg" style="background:#fff3c4"></span>${esc(SBC_PENDING_NOTE)} <span class="sbcLeg" style="background:#ffe1c2"></span>ไม่มีเลขครุภัณฑ์ / ยังไม่ระบุผู้ซ่อม</p>`+
     `<div class="tablewrap"><table id="sbcTable"><thead><tr>${SBC_HEAD.map(h=>`<th>${esc(h)}</th>`).join("")}<th style="white-space:nowrap">ติ๊กเลือก<br><input type="checkbox" id="sbcAll" title="เลือกทั้งหมด" style="width:18px;height:18px"></th></tr></thead><tbody>${rows||`<tr><td colspan="12" class="mute" style="text-align:center;padding:20px">ไม่มีงานที่ต้องลง สบช. ถึงเดือนนี้</td></tr>`}</tbody>`+
     `<tfoot><tr><td colspan="8" class="num"><b>รวมค่าใช้จ่าย</b></td><td class="num"><b id="sbcTotal">${money(tot)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`+
-    (F.length?`<div class="card" style="margin-top:14px" id="sbcFixBox"><h3 style="margin-top:0">ต้องแก้ใน สบช. (${F.length} รายการ)</h3><p class="mute">ค่าใช้จ่ายเปลี่ยนหลังจากลง สบช. แล้ว เช่น กรอกค่าจ้างซ่อมภายหลัง แก้ใน สบช. แล้วกด "แก้แล้ว"</p><div class="tablewrap" style="max-height:none"><table><thead><tr><th>ลำดับ</th><th>เลขทะเบียนคุม</th><th>เลขครุภัณฑ์</th><th>ชื่อครุภัณฑ์</th><th>ลง สบช. เมื่อ</th><th class="num">ค่าที่ลงไว้</th><th class="num">ค่าปัจจุบัน</th><th class="num">ผลต่าง</th><th></th></tr></thead><tbody>${F.map((r,i)=>{const now=sbcCost(r),was=num(r.sbc.cost);return `<tr><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}">${esc(r.regNo||"(ไม่มีเลข)")}</a></td><td>${esc(r.assetNo||"")}</td><td>${esc(r.itemName||"")}</td><td>${esc(dmy(r.sbc.date))}</td><td class="num">${money(was)}</td><td class="num">${money(now)}</td><td class="num">${(now>was?"+":"")+money(now-was)}</td><td><button class="sm pri" data-sbcfix="${esc(r.id)}">แก้ใน สบช. แล้ว</button></td></tr>`;}).join("")}</tbody></table></div></div>`:"");
+    (F.length?`<div class="card" style="margin-top:14px" id="sbcFixBox"><h3 style="margin-top:0">ต้องแก้ใน สบช. (${F.length} รายการ)</h3><p class="mute">ค่าใช้จ่ายหรือผู้ซ่อมเปลี่ยนหลังจากลง สบช. แล้ว เช่น กรอกค่าจ้างหรือผู้ซ่อมภายหลัง แก้ใน สบช. แล้วกด "แก้ใน สบช. แล้ว"</p><div class="tablewrap" style="max-height:none"><table><thead><tr><th>ลำดับ</th><th>เลขทะเบียนคุม</th><th>เลขครุภัณฑ์</th><th>ชื่อครุภัณฑ์</th><th>ลง สบช. เมื่อ</th><th>เปลี่ยนอะไร</th><th>ค่าที่ลงไว้ → ค่าปัจจุบัน</th><th></th></tr></thead><tbody>${F.map((r,i)=>{const C=sbcChanges(r);return `<tr><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}">${esc(r.regNo||"(ไม่มีเลข)")}</a></td><td>${esc(r.assetNo||"")}</td><td>${esc(r.itemName||"")}</td><td>${esc(dmy(r.sbc.date))}</td><td>${esc(C.map(c=>c.t).join(" / "))}</td><td>${C.map(c=>esc(sbcChgTxt(c))+(c.k==="cost"?` <span class="mute">(${c.now>c.was?"+":""}${money(c.now-c.was)})</span>`:"")).join("<br>")}</td><td><button class="sm pri" data-sbcfix="${esc(r.id)}">แก้ใน สบช. แล้ว</button></td></tr>`;}).join("")}</tbody></table></div></div>`:"");
   const all=$("#sbcAll"),pk=$$("[data-sbcpick]");if(all){all.checked=pk.length>0&&pk.every(c=>c.checked);all.disabled=!pk.length;}
 }
 function sbcLog(r,text){const now=nowStamp();r.logs=r.logs||[];r.logs.push({at:now,text,by:ME()});r.updatedAt=now;r.updatedBy=ME();}
@@ -1578,7 +1586,9 @@ function sbcMark(){
   if(!sbcCan())return;const L=[...sbcSel].map(byId).filter(r=>r&&!sbcDone(r));
   if(!L.length){toast("ติ๊กเลือกงานที่ลงในระบบ สบช. แล้วก่อน");return;}
   if(!confirm(`ทำเครื่องหมายว่าลง สบช. แล้ว ${L.length} รายการ?\n(ยกเลิกเครื่องหมายภายหลังได้)`))return;
-  const d=todayISO();L.forEach(r=>{const c=sbcCost(r);r.sbc={done:true,date:d,by:ME(),cost:c};sbcLog(r,`ลง สบช. แล้ว (ค่าใช้จ่าย ${money(c)} บาท)`);});
+  const nf=L.filter(r=>!sbcFixBy(r)).length;
+  if(nf&&!confirm(`มี ${nf} งานที่ยังไม่ระบุผู้ซ่อม ยืนยันทำเครื่องหมายหรือไม่`))return;
+  const d=todayISO();L.forEach(r=>{const c=sbcCost(r),fb=sbcFixBy(r);r.sbc={done:true,date:d,by:ME(),cost:c,fixBy:fb};sbcLog(r,`ลง สบช. แล้ว (ค่าใช้จ่าย ${money(c)} บาท · ผู้ซ่อม ${fb||"ยังไม่ระบุ"})`);});
   sbcSel.clear();save();renderAll();toast(`ทำเครื่องหมายลง สบช. แล้ว ${L.length} รายการ`);
 }
 function sbcUndo(id){
@@ -1589,18 +1599,18 @@ function sbcUndo(id){
 }
 function sbcFixed(id){
   if(!sbcCan())return;const r=byId(id);if(!r||!sbcDone(r))return;
-  const was=num(r.sbc.cost),now=sbcCost(r);r.sbc.cost=now;r.sbc.fixedAt=todayISO();sbcLog(r,`แก้ค่าใช้จ่ายใน สบช. แล้ว ${money(was)} → ${money(now)} บาท`);
+  const C=sbcChanges(r);if(!C.length)return;r.sbc.cost=sbcCost(r);r.sbc.fixBy=sbcFixBy(r);r.sbc.fixedAt=todayISO();sbcLog(r,"แก้ใน สบช. แล้ว: "+C.map(sbcChgTxt).join(" · "));
   save();renderAll();toast("บันทึกว่าแก้ใน สบช. แล้ว");
 }
 function sbcExport(){
-  if(!sbcCan())return;const L=sbcList(sbcM,$("#sbcShowDone").checked);
+  if(!sbcCan())return;const L=sbcFilt();
   if(!L.length){toast("ไม่มีรายการให้ส่งออก");return;}
   const R=[[{v:"รายการลงประวัติซ่อมในระบบครุภัณฑ์ สบช. เดือน"+ymTh(sbcM)+" (รวมงานค้างจากเดือนก่อน)",s:4}],SBC_HEAD.map(h=>({v:h,s:1}))];
-  L.forEach((r,i)=>{const x=sbcRow(r),t=x.noAsset?9:2,c=x.pending?8:t;R.push([{v:i+1,s:x.noAsset?9:5},{v:x.reg,s:t},{v:x.asset,s:t},{v:x.name,s:t},{v:x.memo,s:t},{v:x.tech,s:t},{v:x.caseT,s:c},{v:x.detail,s:t},{v:x.cost,s:x.noAsset?10:3},{v:x.fixBy,s:t},{v:x.note+(sbcDone(r)?" · ลง สบช. แล้ว "+dmy(r.sbc.date):""),s:t}]);});
+  L.forEach((r,i)=>{const x=sbcRow(r),t=x.noAsset?9:2,c=x.pending?8:t;R.push([{v:i+1,s:x.noAsset?9:5},{v:x.reg,s:t},{v:x.asset,s:t},{v:x.name,s:t},{v:x.memo,s:t},{v:x.tech,s:t},{v:x.caseT,s:c},{v:x.detail,s:t},{v:x.cost,s:x.noAsset?10:3},{v:x.fixBy,s:x.noFix?9:t},{v:x.note+(sbcDone(r)?" · ลง สบช. แล้ว "+dmy(r.sbc.date):""),s:t}]);});
   R.push([{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"รวมค่าใช้จ่าย",s:7},{v:Math.round(L.reduce((a,r)=>a+sbcCost(r),0)*100)/100,s:6},{v:"",s:2},{v:L.length+" รายการ",s:2}]);
   const sheets=[{name:"ลง สบช.",rows:R,cols:[6,12,24,26,11,11,26,40,12,22,40],titleRows:2,freeze:2,landscape:true}];
   const F=sbcFixList();
-  if(F.length)sheets.push({name:"ต้องแก้ใน สบช.",rows:[[{v:"งานที่ลง สบช. แล้ว แต่ค่าใช้จ่ายเปลี่ยน",s:4}],["ลำดับ","เลขทะเบียนคุม","เลขครุภัณฑ์","ชื่อครุภัณฑ์","ลง สบช. เมื่อ","ค่าที่ลงไว้","ค่าปัจจุบัน","ผลต่าง"].map(h=>({v:h,s:1}))].concat(F.map((r,i)=>{const now=sbcCost(r),was=num(r.sbc.cost);return [{v:i+1,s:5},{v:r.regNo||"",s:2},{v:r.assetNo||"",s:2},{v:r.itemName||"",s:2},{v:dmy(r.sbc.date),s:2},{v:was,s:3},{v:now,s:3},{v:Math.round((now-was)*100)/100,s:3}];})),cols:[6,12,24,30,12,12,12,12],titleRows:2,freeze:2,landscape:true});
+  if(F.length)sheets.push({name:"ต้องแก้ใน สบช.",rows:[[{v:"งานที่ลง สบช. แล้ว แต่ค่าใช้จ่ายหรือผู้ซ่อมเปลี่ยน",s:4}],["ลำดับ","เลขทะเบียนคุม","เลขครุภัณฑ์","ชื่อครุภัณฑ์","ลง สบช. เมื่อ","เปลี่ยนอะไร","ค่าที่ลงไว้","ค่าปัจจุบัน","ผลต่าง","ผู้ซ่อมที่ลงไว้","ผู้ซ่อมปัจจุบัน"].map(h=>({v:h,s:1}))].concat(F.map((r,i)=>{const C=sbcChanges(r),now=sbcCost(r),was=num(r.sbc.cost),fc=C.find(c=>c.k==="fixBy");return [{v:i+1,s:5},{v:r.regNo||"",s:2},{v:r.assetNo||"",s:2},{v:r.itemName||"",s:2},{v:dmy(r.sbc.date),s:2},{v:C.map(c=>c.t).join(" / "),s:2},{v:was,s:3},{v:now,s:3},{v:Math.round((now-was)*100)/100,s:3},{v:fc?fc.was:String(r.sbc.fixBy||""),s:2},{v:sbcFixBy(r),s:2}];})),cols:[6,12,24,30,12,16,12,12,12,22,22],titleRows:2,freeze:2,landscape:true});
   const[y,m]=sbcM.split("-").map(Number);
   download(`ลง-สบช-${TM[m-1]}-${y+543}.xlsx`,new Blob([xlsx(sheets)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
   toast("ส่งออก Excel แล้ว");
@@ -1616,6 +1626,7 @@ function fillLists(){
   $("#dlBuildings").innerHTML=S().buildings.map(u=>`<option value="${esc(u)}">`).join("");
   $("#dlUoms").innerHTML=S().uoms.map(u=>`<option value="${esc(u)}">`).join("");
   $("#dlVendors").innerHTML=S().vendors.map(v=>`<option value="${esc(v.name)}">`).join("");
+  $("#dlFixBy").innerHTML=`<option value="${esc(FIXBY_SELF)}">`+S().vendors.filter(v=>v.name&&v.name!==FIXBY_SELF).map(v=>`<option value="${esc(v.name)}">`).join("");
   $("[name=status]").innerHTML=Object.entries(ST).map(([k,v])=>`<option value="${k}">${v.t}</option>`).join("");
 
 }
@@ -1687,7 +1698,7 @@ function init(){
     if(n){floorOptions();toast("เติมข้อมูลจากการซ่อมครั้งก่อนของครุภัณฑ์นี้แล้ว");}});$("[name=assetNo]").addEventListener("input",()=>{if($("[name=assetNo]").value&&!$("[name=itemType]").value)$("[name=itemType]").value="asset";typeUi();});
   $("#supplyPreset").addEventListener("change",e=>{supplyUi(e.target.value);if(e.target.value==="other")$("[name=supplyOpinion]").focus();});
   $("[name=techVerdict]").addEventListener("change",e=>{caseOptions(e.target.value,"");fixByUi();liveStatus();});
-  $("[name=techCase]").addEventListener("change",fixByUi);
+  $("[name=techCase]").addEventListener("change",fixByUi);$("[name=fixBy]").addEventListener("input",fixByUi);
   ["doneDate","returnDate"].forEach(n=>$(`[name=${n}]`).addEventListener("change",liveStatus));
   $("[name=techCase]").addEventListener("change",liveStatus);
   $("[name=status]").addEventListener("change",()=>{$("#stHint").textContent="";});
@@ -1730,7 +1741,7 @@ function init(){
     jRepair.updatedAt=nowStamp();save();$("#dlgJ").close();renderAll();toast("ดาวน์โหลดไฟล์ข้อมูลงานแล้ว เปิดในระบบเอกสารพัสดุด้วยปุ่ม \"เปิดไฟล์ข้อมูล\"");};
   // ลง สบช.
   $("#sbcMonth").onchange=e=>{sbcM=e.target.value;sbcSel.clear();renderSbc();};
-  $("#sbcShowDone").onchange=renderSbc;
+  $("#sbcShowDone").onchange=renderSbc;$("#sbcNoFix").onchange=()=>{sbcSel.clear();renderSbc();};
   $("#sbcXlsx").onclick=sbcExport;$("#sbcMark").onclick=sbcMark;
   $("#sbcBody").addEventListener("click",e=>{
     const o=e.target.closest("[data-sbcopen]");if(o){e.preventDefault();openForm(byId(o.dataset.sbcopen));return;}
