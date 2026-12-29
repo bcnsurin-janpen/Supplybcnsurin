@@ -302,6 +302,7 @@ h3{margin:4px 0 10px;font-size:16px}
         <label>ผลการสั่งการ<select name="approval"><option value="">ยังไม่สั่งการ</option><option value="approve">อนุมัติ</option><option value="reject">ไม่อนุมัติ</option></select></label>
         <label>วันที่สั่งการ<input type="date" name="approvalDate"></label>
         <p class="full mute" id="woHint" style="margin:0;grid-column:1/-1"></p>
+        <input type="hidden" name="autoDone"><input type="hidden" name="autoReturn">
       </div>
     </fieldset>
     <fieldset><legend>4. การดำเนินการ วัสดุ อะไหล่ / จ้างเอกชน</legend>
@@ -1149,7 +1150,7 @@ function fixByUi(){
   $("#hireCostL").style.display=hire?"":"none";
   const h=$("#respHint");h.textContent=resp?(rt?"":"ว่าง = ใช้ช่างที่ลงความเห็น: "+tn):RESP_EMPTY_NOTE;h.style.color=resp?"":"var(--warn)";
   $("#replDateL").style.display=$("#replRefL").style.display=c==="replace"?"":"none";
-  $("#woHint").textContent=WO_CASES.includes(c)?"แทงชำรุด: งานจบเมื่อ ผอ. อนุมัติ และใส่วันที่สั่งการ (วันที่จบงาน = วันที่สั่งการ)":"";
+  $("#woHint").textContent=WO_CASES.includes(c)?"แทงชำรุด: งานจบเมื่อ ผอ. อนุมัติ และใส่วันที่สั่งการ (วันที่จบงาน = วันที่สั่งการ)":c==="noparts"?NP_NOTE:"";
 }
 const CASE_STATUS={hire:"waitHire",buy:"waitBuy"};
 function caseStatus(o){
@@ -1159,10 +1160,27 @@ function caseStatus(o){
   return "received";
 }
 /* เปลี่ยนสถานะในฟอร์มทันทีเมื่อใส่/ลบวันที่ หรือเปลี่ยนความเห็นช่าง */
+/* ซ่อมได้ ไม่ใช้อะไหล่ (noparts): ผอ. อนุมัติ + วันที่สั่งการ → วันที่ซ่อมเสร็จ/รับคืน = วันที่สั่งการ (เฉพาะช่องที่ว่าง)
+   autoDone/autoReturn = "1" คือวันที่ที่ระบบเติมให้เอง · ไม่อนุมัติ/ลบวันที่สั่งการ/เปลี่ยนกรณี → ล้างเฉพาะที่ระบบเติม
+   คืนค่า true ถ้ามีการล้างวันที่ที่ระบบเติม */
+const NP_NOTE="ซ่อมได้ ไม่ใช้อะไหล่: งานจบเมื่อ ผอ. อนุมัติ (วันที่ซ่อมเสร็จและรับคืน = วันที่สั่งการ)";
+function npAuto(o){
+  let cleared=false;const on=o.techCase==="noparts"&&woApproved(o)&&o.status!=="cancelled";
+  [["doneDate","autoDone"],["returnDate","autoReturn"]].forEach(([k,f])=>{
+    if(on){if(!o[k]){o[k]=o.approvalDate;o[f]="1";}else if(o[f]==="1")o[k]=o.approvalDate;}
+    else if(o[f]==="1"){o[k]="";o[f]="";cleared=true;}
+    if(!o[k])o[f]="";
+  });
+  return cleared;
+}
+/* ล้างวันที่ที่ระบบเติมแล้ว: สถานะถอยตามวันที่ที่เหลือ */
+function npStatus(o,cl){if(!cl||!["done","returned"].includes(o.status)||o.returnDate)return "";return o.doneDate?"done":caseStatus(o);}
 function liveStatus(){
-  const sel=$("[name=status]"),cur=sel.value,o={status:cur,doneDate:$("[name=doneDate]").value,returnDate:$("[name=returnDate]").value,techVerdict:$("[name=techVerdict]").value,techCase:$("[name=techCase]").value,approval:$("[name=approval]").value,approvalDate:$("[name=approvalDate]").value};
+  const sel=$("[name=status]"),cur=sel.value,o={status:cur,doneDate:$("[name=doneDate]").value,returnDate:$("[name=returnDate]").value,techVerdict:$("[name=techVerdict]").value,techCase:$("[name=techCase]").value,approval:$("[name=approval]").value,approvalDate:$("[name=approvalDate]").value,autoDone:$("[name=autoDone]").value,autoReturn:$("[name=autoReturn]").value};
+  const npCl=npAuto(o);["doneDate","returnDate","autoDone","autoReturn"].forEach(k=>{const el=$(`[name=${k}]`);if(el.value!==o[k])el.value=o[k];});
   let nx=cur;
   if(cur==="cancelled")nx=cur;
+  else if(npStatus(o,npCl))nx=npStatus(o,npCl);
   else if(WO_CASES.includes(o.techCase)&&["received","repairing","waitApprove","dispose","replace"].includes(cur))nx=caseStatus(o);
   else if(o.returnDate)nx=["dispose","replace"].includes(cur)?cur:"returned";
   else if(o.doneDate)nx=["dispose","replace"].includes(cur)?cur:"done";
@@ -1170,6 +1188,7 @@ function liveStatus(){
   if(nx!==cur){sel.value=nx;$("#stHint").textContent="เปลี่ยนเป็น \""+ST[nx].t+"\" อัตโนมัติ";sel.style.outline="2px solid #0f766e";clearTimeout(liveStatus.t);liveStatus.t=setTimeout(()=>{sel.style.outline="";},1500);renderDur();}
 }
 function autoStatus(o,prev){
+  const ns=npStatus(o,npAuto(o)||!!o._npCl);if(ns)return ns;
   // แก้ความเห็นช่างภายหลัง: สถานะตามวิธีดำเนินการใหม่ (ถ้ายังไม่ซ่อมเสร็จ/ไม่ยกเลิก)
   if(prev&&(prev.techVerdict!==o.techVerdict||prev.techCase!==o.techCase)&&o.status===prev.status&&o.status!=="cancelled"&&!o.doneDate&&!o.returnDate&&["received","repairing","waitBuy","waitHire","waitApprove","dispose","replace"].includes(o.status))return caseStatus(o);
   if(o.status==="cancelled")return o.status;
@@ -1186,7 +1205,7 @@ function rememberUnits(o){
   if(ch)fillLists();
 }
 function saveForm(){
-  const o=readForm(),err=validate(o);
+  const o=readForm(),npCl=npAuto(o),err=validate(o);
   if(err.length){$("#frmErr").innerHTML=err.map(esc).join("<br>");$("#frmErr").style.display="block";$("#dlg .db").scrollTop=0;return false;}
   const prevA=editing&&byId(editing)?(byId(editing).assetNo||"").trim():"";
   if(o.itemType==="asset"&&o.assetNo&&o.assetNo!==prevA&&!asFind(o.assetNo).length){const L=asLoose(o.assetNo);
@@ -1198,7 +1217,7 @@ function saveForm(){
   if(o.memoDate&&o.receiveDate&&o.receiveDate<o.memoDate)ord.push("วันที่งานพัสดุรับ ก่อนวันที่ผู้ส่งซ่อม");
   if(ord.length&&!confirm("โปรดตรวจวันที่:\n- "+ord.join("\n- ")+"\n\nกด OK เพื่อบันทึกตามนี้ หรือ Cancel เพื่อกลับไปแก้"))return false;
   const prev=editing?byId(editing):null;
-  o.status=autoStatus(o,prev);
+  o._npCl=npCl;o.status=autoStatus(o,prev);delete o._npCl;
   const by=ME(),now=nowStamp();let rec;
   if(editing){
     const r=DB.repairs.find(x=>x.id===editing),logs=r.logs||[];
@@ -1319,6 +1338,7 @@ function saveQuick(){
   if(note)r.logs.push({at:now,text:"บันทึกการติดตาม: "+note,by});
   if(r.status===st&&!note&&done===r.doneDate&&ret===r.returnDate&&retName===r.retName&&insp===r.inspName){$("#dlgQ").close();return;}
   if(r.status===st&&!note)r.logs.push({at:now,text:"แก้ไขวันที่/ผู้รับคืน",by});
+  if((done||"")!==(r.doneDate||""))r.autoDone="";if((ret||"")!==(r.returnDate||""))r.autoReturn="";
   Object.assign(r,{status:st,doneDate:done||"",returnDate:ret||"",retName:retName||"",retPos:retName?staffPos(retName):"",inspName:insp||"",inspPos:insp?staffPos(insp):"",updatedAt:now,updatedBy:by});
   save();$("#dlgQ").close();renderAll();toast("อัปเดตสถานะแล้ว");
 }
@@ -1707,7 +1727,7 @@ function init(){
     const i=e.target;if(i.dataset.pos){const p=staffPos(i.value);const t=$(`[name=${i.dataset.pos}]`);if(p||t.readOnly)t.value=p;}
     if(i.closest("#partsBody")){const tr=i.closest("tr");if(i.dataset.k==="kind")kindUi(tr);if(i.dataset.k==="name")stockPick(tr);calcParts();}
     if(i.name==="status")renderDur();
-    if(i.name==="doneDate"||i.name==="returnDate")liveStatus();
+    if(i.name==="doneDate"||i.name==="returnDate"){$(i.name==="doneDate"?"[name=autoDone]":"[name=autoReturn]").value="";liveStatus();}
   });
   $("[name=receiveDate]").addEventListener("change",showLastNos);
   document.addEventListener("change",e=>{const i=e.target;if(!i||i.tagName!=="INPUT"||i.getAttribute("list")!=="dlStaff"||!i.value)return;const c=staffName(i.value);if(c!==i.value){i.value=c;i.dispatchEvent(new Event("input",{bubbles:true}));}},true);
