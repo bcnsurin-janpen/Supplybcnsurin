@@ -168,7 +168,7 @@ h3{margin:4px 0 10px;font-size:16px}
 <section id="v-sbc">
   <div class="card row noprint">
     <label>เดือน (ตามวันที่ช่างให้ความเห็น)<select id="sbcMonth"></select></label>
-    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="sbcShowDone"> แสดงงานที่ลงแล้ว</label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="sbcShowDone"> แสดงเฉพาะงานที่ลงแล้ว</label>
     <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="sbcNoFix"> แสดงเฉพาะงานที่ยังไม่ระบุผู้ซ่อม</label>
     <span style="flex:1"></span>
     <button id="sbcXlsx">ส่งออก Excel</button>
@@ -1547,7 +1547,8 @@ function sbcRow(r){
 function sbcBase(){return DB.repairs.filter(r=>isAsset(r)&&r.techDate&&r.status!=="cancelled");}
 function sbcMonths(){const set=new Set(sbcBase().map(r=>r.techDate.slice(0,7)));set.add(todayISO().slice(0,7));return [...set].sort().reverse();}
 function sbcList(m,showDone,noFix){
-  return sbcBase().filter(r=>sbcDone(r)?(showDone&&(r.techDate.slice(0,7)===m||String(r.sbc.date||"").slice(0,7)===m)):r.techDate.slice(0,7)<=m).filter(r=>!noFix||!sbcFixBy(r))
+  /* ปกติ: งานที่ยังไม่ลง ถึงเดือนที่เลือก · ติ๊ก "แสดงเฉพาะงานที่ลงแล้ว": เฉพาะงานที่ลงแล้วของเดือนนั้น (ตามวันที่ช่างหรือวันที่ลง) */
+  return sbcBase().filter(r=>showDone?(sbcDone(r)&&(r.techDate.slice(0,7)===m||String(r.sbc.date||"").slice(0,7)===m)):(!sbcDone(r)&&r.techDate.slice(0,7)<=m)).filter(r=>!noFix||!sbcFixBy(r))
     .sort((a,b)=>a.techDate.localeCompare(b.techDate)||regSort(a,b));
 }
 /* สิ่งที่เปลี่ยนหลังลง สบช.: ค่าใช้จ่าย และผู้ซ่อม (เทียบผู้ซ่อมเฉพาะงานที่เก็บ fixBy ไว้ตอนทำเครื่องหมาย) */
@@ -1580,7 +1581,9 @@ function renderSbc(){
     `<tfoot><tr><td colspan="8" class="num"><b>รวมค่าใช้จ่าย</b></td><td class="num"><b id="sbcTotal">${money(tot)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`+
     (F.length?`<div class="card" style="margin-top:14px" id="sbcFixBox"><h3 style="margin-top:0">ต้องแก้ใน สบช. (${F.length} รายการ)</h3><p class="mute">ค่าใช้จ่ายหรือผู้ซ่อมเปลี่ยนหลังจากลง สบช. แล้ว เช่น กรอกค่าจ้างหรือผู้ซ่อมภายหลัง แก้ใน สบช. แล้วกด "แก้ใน สบช. แล้ว"</p><div class="tablewrap" style="max-height:none"><table><thead><tr><th>ลำดับ</th><th>เลขทะเบียนคุม</th><th>เลขครุภัณฑ์</th><th>ชื่อครุภัณฑ์</th><th>ลง สบช. เมื่อ</th><th>เปลี่ยนอะไร</th><th>ค่าที่ลงไว้ → ค่าปัจจุบัน</th><th></th></tr></thead><tbody>${F.map((r,i)=>{const C=sbcChanges(r);return `<tr><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}">${esc(r.regNo||"(ไม่มีเลข)")}</a></td><td>${esc(r.assetNo||"")}</td><td>${esc(r.itemName||"")}</td><td>${esc(dmy(r.sbc.date))}</td><td>${esc(C.map(c=>c.t).join(" / "))}</td><td>${C.map(c=>esc(sbcChgTxt(c))+(c.k==="cost"?` <span class="mute">(${c.now>c.was?"+":""}${money(c.now-c.was)})</span>`:"")).join("<br>")}</td><td><button class="sm pri" data-sbcfix="${esc(r.id)}">แก้ใน สบช. แล้ว</button></td></tr>`;}).join("")}</tbody></table></div></div>`:"");
   const all=$("#sbcAll"),pk=$$("[data-sbcpick]");if(all){all.checked=pk.length>0&&pk.every(c=>c.checked);all.disabled=!pk.length;}
+  sbcBtn();
 }
+function sbcBtn(){$("#sbcXlsx").textContent=sbcSel.size?`ส่งออก Excel (เฉพาะที่เลือก ${sbcSel.size} รายการ)`:"ส่งออก Excel";}
 function sbcLog(r,text){const now=nowStamp();r.logs=r.logs||[];r.logs.push({at:now,text,by:ME()});r.updatedAt=now;r.updatedBy=ME();}
 function sbcMark(){
   if(!sbcCan())return;const L=[...sbcSel].map(byId).filter(r=>r&&!sbcDone(r));
@@ -1603,9 +1606,9 @@ function sbcFixed(id){
   save();renderAll();toast("บันทึกว่าแก้ใน สบช. แล้ว");
 }
 function sbcExport(){
-  if(!sbcCan())return;const L=sbcFilt();
+  if(!sbcCan())return;const pickN=sbcSel.size,L=sbcFilt().filter(r=>!pickN||sbcSel.has(r.id)); /* ติ๊กไว้ → ส่งออกเฉพาะที่ติ๊ก */
   if(!L.length){toast("ไม่มีรายการให้ส่งออก");return;}
-  const R=[[{v:"รายการลงประวัติซ่อมในระบบครุภัณฑ์ สบช. เดือน"+ymTh(sbcM)+" (รวมงานค้างจากเดือนก่อน)",s:4}],SBC_HEAD.map(h=>({v:h,s:1}))];
+  const R=[[{v:"รายการลงประวัติซ่อมในระบบครุภัณฑ์ สบช. เดือน"+ymTh(sbcM)+($("#sbcShowDone").checked?" (เฉพาะงานที่ลงแล้ว)":" (รวมงานค้างจากเดือนก่อน)")+(pickN?" · เฉพาะที่เลือก "+pickN+" รายการ":""),s:4}],SBC_HEAD.map(h=>({v:h,s:1}))];
   L.forEach((r,i)=>{const x=sbcRow(r),t=x.noAsset?9:2,c=x.pending?8:t;R.push([{v:i+1,s:x.noAsset?9:5},{v:x.reg,s:t},{v:x.asset,s:t},{v:x.name,s:t},{v:x.memo,s:t},{v:x.tech,s:t},{v:x.caseT,s:c},{v:x.detail,s:t},{v:x.cost,s:x.noAsset?10:3},{v:x.fixBy,s:x.noFix?9:t},{v:x.note+(sbcDone(r)?" · ลง สบช. แล้ว "+dmy(r.sbc.date):""),s:t}]);});
   R.push([{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"รวมค่าใช้จ่าย",s:7},{v:Math.round(L.reduce((a,r)=>a+sbcCost(r),0)*100)/100,s:6},{v:"",s:2},{v:L.length+" รายการ",s:2}]);
   const sheets=[{name:"ลง สบช.",rows:R,cols:[6,12,24,26,11,11,26,40,12,22,40],titleRows:2,freeze:2,landscape:true}];
@@ -1752,7 +1755,7 @@ function init(){
     else if(t.dataset&&t.dataset.sbcpick){if(t.checked)sbcSel.add(t.dataset.sbcpick);else sbcSel.delete(t.dataset.sbcpick);}
     else return;
     const pk=$$("[data-sbcpick]");$("#sbcAll").checked=pk.length>0&&pk.every(c=>c.checked);
-    const sm=$("#sbcSum");if(sm)sm.innerHTML=sm.innerHTML.replace(/เลือกไว้ \d+ รายการ/,"เลือกไว้ "+sbcSel.size+" รายการ");});
+    sbcBtn();const sm=$("#sbcSum");if(sm)sm.innerHTML=sm.innerHTML.replace(/เลือกไว้ \d+ รายการ/,"เลือกไว้ "+sbcSel.size+" รายการ");});
   // ตั้งค่า
   $("#btnSaveSettings").onclick=saveSettings;
   $("#stQ").oninput=()=>{readStock();renderStock();};
