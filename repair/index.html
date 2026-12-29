@@ -112,6 +112,7 @@ h3{margin:4px 0 10px;font-size:16px}
       <label>งาน/หน่วยงาน<select id="fUnit"><option value="">ทั้งหมด</option></select></label>
       <label>ค้นหาใบซ่อม (ทุกปีงบประมาณ)<input id="fQ" type="search" placeholder="เลขพัสดุ เลขช่าง รายการ หมายเลขครุภัณฑ์ ผู้ส่งซ่อม…" style="width:300px"></label>
       <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fLate"> เฉพาะที่ค้างเกินกำหนด</label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fRepl"> แทงชำรุดซื้อทดแทน ยังไม่ได้ซื้อ</label>
       <span style="flex:1"></span>
       <button id="btnXlsx">ส่งออกทะเบียน Excel</button>
     </div>
@@ -283,11 +284,12 @@ h3{margin:4px 0 10px;font-size:16px}
     </fieldset>
     <fieldset><legend>2. ช่าง / ผู้ซ่อม</legend>
       <div class="g">
-        <label class="w2">ผู้ซ่อม (ช่าง)<input name="techName" list="dlStaff" data-pos="techPos"></label>
+        <label class="w2">ช่างผู้ลงความเห็น<input name="techName" list="dlStaff" data-pos="techPos"></label>
         <label>ตำแหน่ง<input name="techPos"></label>
+        <label class="w2">ช่างผู้รับผิดชอบ (นับผลงาน PA)<input name="respTech" list="dlStaff" autocomplete="off"><span id="respHint" class="mute"></span></label>
         <label>ความเห็นของช่าง<select name="techVerdict"><option value="">ยังไม่ระบุ</option><option value="fix">ซ่อมได้ (ช่างซ่อมเอง)</option><option value="nofix">ซ่อมไม่ได้ (ช่างซ่อมเองไม่ได้)</option></select></label>
         <label class="w2">กรณี<select name="techCase"></select></label>
-        <label class="w2">ผู้ซ่อม/ร้านซ่อม<input name="fixBy" list="dlFixBy" autocomplete="off" placeholder="เลือกจากรายการ หรือพิมพ์ชื่อร้านใหม่"><span id="fixByHint" style="color:var(--warn);font-size:13px"></span></label>
+        <label class="w2" id="fixByL">ผู้ซ่อม/ร้านซ่อม<input name="fixBy" list="dlVendors" autocomplete="off" placeholder="เลือกร้านจากรายการ หรือพิมพ์ชื่อร้านใหม่"><span id="fixByRO" style="color:var(--ink);padding-top:6px"></span><span id="fixByHint" style="color:var(--warn);font-size:13px"></span></label>
         <label id="hireCostL">ค่าจ้างซ่อมจริง (บาท)<input type="number" name="hireCost" min="0" step="any"><span class="mute">กรอกภายหลังเมื่อได้ราคา</span></label>
         <label class="full">รายละเอียดความเห็นของช่าง<textarea name="techOpinion" placeholder="เช่น กลอนประตูหัก ต้องเปลี่ยนกลอนใหม่"></textarea></label>
       </div>
@@ -299,6 +301,7 @@ h3{margin:4px 0 10px;font-size:16px}
         <label class="full" id="supplyOtherLbl">ข้อความความเห็นของเจ้าหน้าที่พัสดุ<textarea name="supplyOpinion"></textarea></label>
         <label>ผลการสั่งการ<select name="approval"><option value="">ยังไม่สั่งการ</option><option value="approve">อนุมัติ</option><option value="reject">ไม่อนุมัติ</option></select></label>
         <label>วันที่สั่งการ<input type="date" name="approvalDate"></label>
+        <p class="full mute" id="woHint" style="margin:0;grid-column:1/-1"></p>
       </div>
     </fieldset>
     <fieldset><legend>4. การดำเนินการ วัสดุ อะไหล่ / จ้างเอกชน</legend>
@@ -320,6 +323,8 @@ h3{margin:4px 0 10px;font-size:16px}
         <label class="w2">ผู้รับคืน<input name="retName" list="dlStaff" data-pos="retPos"></label>
         <label>ตำแหน่ง<input name="retPos" readonly tabindex="-1"></label>
         <label>วันที่รับคืน<input type="date" name="returnDate"></label>
+        <label id="replDateL">ซื้อทดแทนแล้ว: วันที่ตรวจรับพัสดุ<input type="date" name="replaceDate"></label>
+        <label class="w2" id="replRefL">ซื้อทดแทน: เลขที่ใบสั่งซื้อ/สัญญา หรือเลขครุภัณฑ์ใหม่<input name="replaceRef"></label>
         <label class="full">หมายเหตุ<textarea name="note"></textarea></label>
       </div>
       <p class="mute" style="margin:4px 0 0">ใส่วันที่ซ่อมเสร็จ ระบบเปลี่ยนสถานะเป็น "ซ่อมเสร็จ รอส่งคืน" ใส่วันที่รับคืน เปลี่ยนเป็น "ส่งคืนแล้ว" ให้อัตโนมัติ</p>
@@ -427,7 +432,7 @@ h3{margin:4px 0 10px;font-size:16px}
 </form>
 </dialog>
 
-<datalist id="dlStaff"></datalist><datalist id="dlUnits"></datalist><datalist id="dlStock"></datalist><datalist id="dlDepts"></datalist><datalist id="dlSections"></datalist><datalist id="dlBuildings"></datalist><datalist id="dlFloors"></datalist><datalist id="dlBrands"></datalist><datalist id="dlModels"></datalist><datalist id="dlUoms"></datalist><datalist id="dlVendors"></datalist><datalist id="dlFixBy"></datalist><datalist id="dlAssets"></datalist>
+<datalist id="dlStaff"></datalist><datalist id="dlUnits"></datalist><datalist id="dlStock"></datalist><datalist id="dlDepts"></datalist><datalist id="dlSections"></datalist><datalist id="dlBuildings"></datalist><datalist id="dlFloors"></datalist><datalist id="dlBrands"></datalist><datalist id="dlModels"></datalist><datalist id="dlUoms"></datalist><datalist id="dlVendors"></datalist><datalist id="dlAssets"></datalist>
 <div id="toast"></div>
 
 
@@ -604,6 +609,7 @@ const ST = {
   repairing:{t:"กำลังซ่อม",c:"#2563eb",open:1},
   waitBuy:{t:"รอจัดซื้อ",c:"#c2410c",open:1},
   waitHire:{t:"รอจัดจ้าง",c:"#a16207",open:1},
+  waitApprove:{t:"รอ ผอ. อนุมัติแทงชำรุด",c:"#7c3aed",open:1},
   done:{t:"ซ่อมเสร็จ รอส่งคืน",c:"#0f766e",open:1},
   returned:{t:"ส่งคืนแล้ว",c:"#15803d",open:0},
   dispose:{t:"แทงชำรุด",c:"#b91c1c",open:0},
@@ -619,6 +625,12 @@ const KIND = {part:"ซื้อวัสดุ/อะไหล่",stock:"เ�
 function techText(r){if(!r.techVerdict)return "ยังไม่ระบุความเห็นช่าง";const c=(CASES[r.techVerdict]||{})[r.techCase];return VERDICT[r.techVerdict]+(c?" – "+c:"");}
 const ITEMTYPE={asset:"ครุภัณฑ์",nonasset:"ไม่ใช่ครุภัณฑ์"};
 function isAsset(r){return r.itemType==="asset";}
+/* แทงชำรุด (dispose ทิ้ง / replace ซื้อทดแทน): งานจบเมื่อ ผอ. อนุมัติ และมีวันที่สั่งการ · วันที่จบงาน = วันที่สั่งการ */
+const WO_CASES=["dispose","replace"];
+const woApproved=o=>o.approval==="approve"&&!!o.approvalDate;
+const woDate=r=>WO_CASES.includes(r.techCase)&&woApproved(r)?r.approvalDate:"";
+/* ช่างผู้รับผิดชอบ (นับผลงาน PA): ถ้าว่างใช้ช่างที่ลงความเห็น */
+const respOf=r=>String(r.respTech||"").trim()||String(r.techName||"").trim();
 function typeUi(){const t=$("[name=itemType]").value,a=$("[name=assetNo]");$("#assetNoL").style.display=t==="nonasset"?"none":"";$("#assetHint").textContent=t==="asset"&&!a.value?"ถ้ามีหมายเลขในใบส่งซ่อมควรกรอก":"";}
 const SUPPLY_DEFAULT="เพื่อโปรดพิจารณาอนุมัติตามที่ช่างเสนอไว้";
 function supplyUi(mode){const t=$("[name=supplyOpinion]");$("#supplyPreset").value=mode;$("#supplyOtherLbl").style.display=mode==="other"?"":"none";if(mode==="default")t.value=SUPPLY_DEFAULT;else if(t.value===SUPPLY_DEFAULT)t.value="";}
@@ -713,9 +725,9 @@ function stages(r){
   const o={};
   o.sender=seg(r.memoDate,r.techDate||r.receiveDate,false);if(o.sender&&!r.techDate)o.sender.combined=true;
   o.tech=r.techDate?seg(r.techDate,r.receiveDate,false):null;
-  o.supply=seg(r.receiveDate,r.doneDate,open);
+  o.supply=seg(r.receiveDate,r.doneDate||woDate(r),open);
   o.ret=r.doneDate?seg(r.doneDate,r.returnDate,open):null;
-  o.total=seg(r.memoDate||r.techDate||r.receiveDate,r.returnDate||(open?null:r.doneDate),open);
+  o.total=seg(r.memoDate||r.techDate||r.receiveDate,r.returnDate||(open?null:(r.doneDate||woDate(r))),open);
   return o;
 }
 function segTxt(x){return x?String(x.days)+(x.running?"+":""):"–";}
@@ -725,7 +737,7 @@ function stageStats(L){
     const avg=done.length?done.reduce((a,x)=>a+x.days,0)/done.length:null,max=done.length?Math.max(...done.map(x=>x.days)):null;
     return {k,label,desc,n:done.length,avg,max,running:run.length};});
 }
-function elapsed(r){if(!r.receiveDate)return null;const end=r.doneDate||r.returnDate||(ST[r.status]&&ST[r.status].open?todayISO():null);return end?daysBetween(r.receiveDate,end):null;}
+function elapsed(r){if(!r.receiveDate)return null;const end=r.doneDate||r.returnDate||woDate(r)||(ST[r.status]&&ST[r.status].open?todayISO():null);return end?daysBetween(r.receiveDate,end):null;}
 function isLate(r){return ST[r.status]&&ST[r.status].open&&r.receiveDate&&daysBetween(r.receiveDate,todayISO())>num(S().overdueDays);}
 function nextRegNo(fy){let mx=0;DB.repairs.forEach(r=>{if(fyOf(r.receiveDate)===fy){const n=parseInt(r.regNo);if(n>mx)mx=n;}});return (mx+1)+"/"+fy;}
 function lastNo(fy,k){let best=null,bn=-1;DB.repairs.forEach(r=>{if(r.id!==editing&&fyOf(r.receiveDate)===fy&&r[k]){const n=parseInt(r[k]);if(n>bn){bn=n;best=r[k];}}});return best;}
@@ -1044,8 +1056,8 @@ let fStatus="";
 function fyList(){const s=new Set(DB.repairs.map(r=>fyOf(r.receiveDate)).filter(Boolean));s.add(fyOf(todayISO()));return [...s].sort((a,b)=>b-a);}
 function fillFySelect(sel,withAll){const cur=sel.value;sel.innerHTML=(withAll?`<option value="">ทุกปี</option>`:"")+fyList().map(y=>`<option value="${y}">${y}</option>`).join("");sel.value=cur&&[...sel.options].some(o=>o.value===cur)?cur:String(fyOf(todayISO()));}
 function filtered(ignoreStatus){
-  const fy=$("#fFy").value,u=$("#fUnit").value,q=$("#fQ").value.trim().toLowerCase(),late=$("#fLate").checked;
-  return DB.repairs.filter(r=>(q||!fy||String(fyOf(r.receiveDate))===fy)&&(!u||r.unitWork===u)&&(ignoreStatus||!fStatus||r.status===fStatus)&&(!late||isLate(r))&&
+  const fy=$("#fFy").value,u=$("#fUnit").value,q=$("#fQ").value.trim().toLowerCase(),late=$("#fLate").checked,repl=$("#fRepl").checked;
+  return DB.repairs.filter(r=>(q||!fy||String(fyOf(r.receiveDate))===fy)&&(!u||r.unitWork===u)&&(ignoreStatus||!fStatus||r.status===fStatus)&&(!late||isLate(r))&&(!repl||(r.techCase==="replace"&&woApproved(r)&&!r.replaceDate))&&
     (!q||[r.regNo,r.techNo,r.itemName,r.assetNo,r.serial,r.brand,r.model,r.senderName,r.techName,r.unitWork,r.unitDept,r.unitSection,r.location,r.symptom,...(r.parts||[]).map(p=>p.vendor+" "+p.name)].join(" ").toLowerCase().includes(q)));
 }
 function renderReg(){
@@ -1103,7 +1115,7 @@ function openForm(r){
   $("#logBox").innerHTML=r&&r.logs&&r.logs.length?`<h3>ประวัติการดำเนินการ</h3><ul class="log">${r.logs.slice().reverse().map(l=>`<li>${thShort(l.at.slice(0,10))} ${l.at.slice(11,16)} · ${esc(l.text)} · ${esc(l.by||"")}</li>`).join("")}</ul>`:"";
   $("#dlg").showModal();
 }
-function readForm(){const o={};$$("#frm [name]").forEach(i=>o[i.name]=i.type==="number"?(i.value===""?"":num(i.value)):i.value.trim());if(o.itemType==="nonasset")o.assetNo="";o.floor=cleanFloor(o.floor);o.location=locText(o);["senderName","techName","inspName","retName"].forEach(k=>{if(o[k])o[k]=staffName(o[k]);});o.parts=readParts();return o;}
+function readForm(){const o={};$$("#frm [name]").forEach(i=>o[i.name]=i.type==="number"?(i.value===""?"":num(i.value)):i.value.trim());if(o.itemType==="nonasset")o.assetNo="";o.floor=cleanFloor(o.floor);o.location=locText(o);["senderName","techName","respTech","inspName","retName"].forEach(k=>{if(o[k])o[k]=staffName(o[k]);});o.parts=readParts();return o;}
 function validate(o){
   const e=[];
   if(!o.regNo&&!o.techNo)e.push("ใส่เลขรับของงานพัสดุ หรือเลขรับของงานช่าง อย่างน้อย 1 เลข");
@@ -1114,7 +1126,7 @@ function validate(o){
   if(!o.symptom)e.push("ใส่สาเหตุ/อาการ");
   if(!o.senderName)e.push("ใส่ผู้ส่งซ่อม");
   if(o.techVerdict&&!o.techCase)e.push("เลือกกรณีของความเห็นช่าง ("+VERDICT[o.techVerdict]+")");
-  [["senderName","ผู้ส่งซ่อม"],["inspName","ผู้ตรวจรับงานซ่อม"],["retName","ผู้รับคืน"]].forEach(([k,t])=>{if(o[k]&&!isStaff(o[k]))e.push(`${t} "${o[k]}" ไม่ตรงกับรายชื่อบุคลากร กรุณาเลือกจากรายการ`);});
+  [["senderName","ผู้ส่งซ่อม"],["respTech","ช่างผู้รับผิดชอบ"],["inspName","ผู้ตรวจรับงานซ่อม"],["retName","ผู้รับคืน"]].forEach(([k,t])=>{if(o[k]&&!isStaff(o[k]))e.push(`${t} "${o[k]}" ไม่ตรงกับรายชื่อบุคลากร กรุณาเลือกจากรายการ`);});
   const fy=fyOf(o.receiveDate);
   if(o.regNo&&DB.repairs.some(r=>r.id!==editing&&r.regNo===o.regNo&&fyOf(r.receiveDate)===fy))e.push(`เลขรับงานพัสดุ ${o.regNo} ซ้ำกับรายการอื่นในปีงบประมาณ ${fy}`);
   if(o.techNo&&DB.repairs.some(r=>r.id!==editing&&r.techNo===o.techNo&&fyOf(r.receiveDate)===fy))e.push(`เลขรับงานช่าง ${o.techNo} ซ้ำกับรายการอื่นในปีงบประมาณ ${fy}`);
@@ -1124,33 +1136,45 @@ function validate(o){
 }
 /* ผู้ซ่อม/ร้านซ่อม (r.fixBy) และค่าจ้างซ่อมจริง (r.hireCost) — ไม่บังคับกรอก */
 const FIXBY_SELF="ซ่อมเอง (ช่างวิทยาลัย)",SELF_CASES=["noparts","stock","buy"];
-/* ไม่เติมค่าให้อัตโนมัติ: ช่องว่างไว้ตามข้อมูลจริง และไม่แก้ค่าที่กรอกไว้แล้ว */
-const FIXBY_EMPTY_NOTE="ยังไม่ระบุผู้ซ่อม/ร้านซ่อม — ลงข้อมูลภายหลัง";
+/* ผู้ซ่อมตามกรณี: ซ่อมเอง = ช่างผู้รับผิดชอบ (อ่านอย่างเดียว) · จ้าง = ร้าน (r.fixBy) · แทงชำรุด = ไม่มีผู้ซ่อม
+   ไม่เติมค่าให้อัตโนมัติ และไม่แก้ค่าที่กรอกไว้แล้ว · "ซ่อมเอง (ช่างวิทยาลัย)" ในงานจ้าง (รุ่นก่อนเติมให้) ถือว่ายังไม่ระบุร้าน */
+const SHOP_EMPTY_NOTE="ยังไม่ระบุร้านซ่อม — ลงข้อมูลภายหลัง",RESP_EMPTY_NOTE="ยังไม่ระบุช่างผู้รับผิดชอบ";
+const shopOf=r=>{const v=String(r.fixBy||"").trim();return v&&v!==FIXBY_SELF?v:"";};
 function fixByUi(){
-  const v=$("[name=fixBy]").value.trim();
-  $("#fixByHint").textContent=v?"":FIXBY_EMPTY_NOTE;
-  $("#hireCostL").style.display=v===FIXBY_SELF?"none":"";
+  const c=$("[name=techCase]").value,f=$("[name=fixBy]"),tn=staffName($("[name=techName]").value),rt=$("[name=respTech]").value.trim(),resp=rt||tn;
+  const self=SELF_CASES.includes(c),hire=c==="hire";
+  $("#fixByL").style.display=self||hire?"":"none";f.style.display=hire?"":"none";
+  $("#fixByRO").style.display=self?"":"none";$("#fixByRO").textContent=self?"ช่างผู้ซ่อม: "+(resp||"-"):"";
+  $("#fixByHint").textContent=hire&&!shopOf({fixBy:f.value})?SHOP_EMPTY_NOTE:"";
+  $("#hireCostL").style.display=hire?"":"none";
+  const h=$("#respHint");h.textContent=resp?(rt?"":"ว่าง = ใช้ช่างที่ลงความเห็น: "+tn):RESP_EMPTY_NOTE;h.style.color=resp?"":"var(--warn)";
+  $("#replDateL").style.display=$("#replRefL").style.display=c==="replace"?"":"none";
+  $("#woHint").textContent=WO_CASES.includes(c)?"แทงชำรุด: งานจบเมื่อ ผอ. อนุมัติ และใส่วันที่สั่งการ (วันที่จบงาน = วันที่สั่งการ)":"";
 }
-const CASE_STATUS={dispose:"dispose",replace:"replace",hire:"waitHire",buy:"waitBuy"};
+const CASE_STATUS={hire:"waitHire",buy:"waitBuy"};
 function caseStatus(o){
+  if(WO_CASES.includes(o.techCase))return woApproved(o)?o.techCase:"waitApprove";
   if(CASE_STATUS[o.techCase])return CASE_STATUS[o.techCase];
   if(o.techVerdict==="fix")return "repairing";
   return "received";
 }
 /* เปลี่ยนสถานะในฟอร์มทันทีเมื่อใส่/ลบวันที่ หรือเปลี่ยนความเห็นช่าง */
 function liveStatus(){
-  const sel=$("[name=status]"),cur=sel.value,o={status:cur,doneDate:$("[name=doneDate]").value,returnDate:$("[name=returnDate]").value,techVerdict:$("[name=techVerdict]").value,techCase:$("[name=techCase]").value};
+  const sel=$("[name=status]"),cur=sel.value,o={status:cur,doneDate:$("[name=doneDate]").value,returnDate:$("[name=returnDate]").value,techVerdict:$("[name=techVerdict]").value,techCase:$("[name=techCase]").value,approval:$("[name=approval]").value,approvalDate:$("[name=approvalDate]").value};
   let nx=cur;
   if(cur==="cancelled")nx=cur;
+  else if(WO_CASES.includes(o.techCase)&&["received","repairing","waitApprove","dispose","replace"].includes(cur))nx=caseStatus(o);
   else if(o.returnDate)nx=["dispose","replace"].includes(cur)?cur:"returned";
   else if(o.doneDate)nx=["dispose","replace"].includes(cur)?cur:"done";
-  else if(["returned","done","received","repairing","waitBuy","waitHire","dispose","replace"].includes(cur))nx=caseStatus(o);
+  else if(["returned","done","received","repairing","waitBuy","waitHire","waitApprove","dispose","replace"].includes(cur))nx=caseStatus(o);
   if(nx!==cur){sel.value=nx;$("#stHint").textContent="เปลี่ยนเป็น \""+ST[nx].t+"\" อัตโนมัติ";sel.style.outline="2px solid #0f766e";clearTimeout(liveStatus.t);liveStatus.t=setTimeout(()=>{sel.style.outline="";},1500);renderDur();}
 }
 function autoStatus(o,prev){
   // แก้ความเห็นช่างภายหลัง: สถานะตามวิธีดำเนินการใหม่ (ถ้ายังไม่ซ่อมเสร็จ/ไม่ยกเลิก)
-  if(prev&&(prev.techVerdict!==o.techVerdict||prev.techCase!==o.techCase)&&o.status===prev.status&&o.status!=="cancelled"&&!o.doneDate&&!o.returnDate&&["received","repairing","waitBuy","waitHire","dispose","replace"].includes(o.status))return caseStatus(o);
-  if(["cancelled","dispose","replace"].includes(o.status))return o.status;
+  if(prev&&(prev.techVerdict!==o.techVerdict||prev.techCase!==o.techCase)&&o.status===prev.status&&o.status!=="cancelled"&&!o.doneDate&&!o.returnDate&&["received","repairing","waitBuy","waitHire","waitApprove","dispose","replace"].includes(o.status))return caseStatus(o);
+  if(o.status==="cancelled")return o.status;
+  if(WO_CASES.includes(o.techCase)&&["received","repairing","waitApprove","dispose","replace"].includes(o.status))return caseStatus(o);
+  if(["dispose","replace"].includes(o.status))return o.status;
   if(o.returnDate)return "returned";
   if(o.doneDate&&ST[o.status].open)return "done";
   if(o.status==="received")return caseStatus(o);
@@ -1399,7 +1423,7 @@ function renderReport(){
 }
 /* ===== รายงานหลายมิติ ===== */
 const DIMS=[
-  {k:"tech",t:"ช่าง / ผู้ซ่อม",key:r=>r.techName||"(ยังไม่ระบุช่าง)",date:r=>r.techDate||r.receiveDate,dl:"วันที่ช่างรับ"},
+  {k:"tech",t:"ช่างผู้รับผิดชอบ (ผลงาน PA)",sh:"ผลงานช่าง PA",cases:true,key:r=>respOf(r)||"(ยังไม่ระบุช่าง)",date:r=>r.techDate||r.receiveDate,dl:"วันที่ช่างรับ"},
   {k:"sender",t:"ผู้ส่งซ่อม",key:r=>r.senderName||"(ไม่ระบุ)",date:r=>r.memoDate||r.receiveDate,dl:"วันที่ส่งซ่อม"},
   {k:"section",t:"ส่วน",key:r=>r.unitSection||"(ไม่ระบุส่วน)",date:r=>r.receiveDate,dl:"วันที่พัสดุรับ"},
   {k:"dept",t:"หน่วย",key:r=>r.unitDept||"(ไม่ระบุหน่วย)",date:r=>r.receiveDate,dl:"วันที่พัสดุรับ"},
@@ -1409,13 +1433,18 @@ const DIMS=[
   {k:"itype",t:"ครุภัณฑ์ / ไม่ใช่ครุภัณฑ์",sh:"แยกประเภทสิ่งที่ซ่อม",key:r=>ITEMTYPE[r.itemType]||"(ไม่ระบุ)",date:r=>r.receiveDate,dl:"วันที่พัสดุรับ"},
   {k:"asset",t:"ครุภัณฑ์ (มีหมายเลข)",key:r=>isAsset(r)&&r.assetNo?r.assetNo.trim():null,label:L=>{const x=L[L.length-1];return x.assetNo+" · "+(x.itemName||"");},date:r=>r.receiveDate,dl:"วันที่พัสดุรับ"}
 ];
+/* นับงานแยกตามกรณีความเห็นช่าง (ใช้กับผลงานช่าง PA) */
+const CASE_COLS=[["self","ซ่อมเอง"],["hire","จ้างเอกชน"],["dispose","แทงชำรุดทิ้ง"],["replace","แทงชำรุดซื้อทดแทน"],["none","ยังไม่ระบุกรณี"]];
+const caseKey=r=>SELF_CASES.includes(r.techCase)?"self":["hire","dispose","replace"].includes(r.techCase)?r.techCase:"none";
+const caseCount=M=>{const o={self:0,hire:0,dispose:0,replace:0,none:0};M.forEach(r=>o[caseKey(r)]++);return o;};
+const dimHead=dim=>dim.cases?[...CASE_COLS.map(c=>c[1]),"รวม",...DIM_HEAD.slice(1)]:DIM_HEAD;
 function costKinds(r){const o={part:0,stock:0,hire:0};(r.parts||[]).forEach(p=>{o[o[p.kind]!==undefined?p.kind:"part"]+=partTotal(p);});return o;}
 function dateList(L,fn){const m=new Map();L.map(fn).filter(Boolean).sort().forEach(d=>m.set(d,(m.get(d)||0)+1));return [...m.entries()].map(([d,n])=>thShort(d)+(n>1?` (${n} งาน)`:"")).join(", ");}
 function dimRows(L,dim){
   const g=new Map();L.forEach(r=>{const k=dim.key(r);if(k==null)return;if(!g.has(k))g.set(k,[]);g.get(k).push(r);});
   return [...g.entries()].map(([k,M])=>{M.sort(regSort);const c={part:0,stock:0,hire:0};M.forEach(r=>{const x=costKinds(r);c.part+=x.part;c.stock+=x.stock;c.hire+=x.hire;});
     const fin=M.map(r=>stages(r).total).filter(x=>x&&!x.running);
-    return {name:dim.label?dim.label(M):k,M,n:M.length,closed:M.filter(r=>!ST[r.status].open).length,open:M.filter(r=>ST[r.status].open).length,c,total:c.part+c.stock+c.hire,avg:fin.length?fin.reduce((a,x)=>a+x.days,0)/fin.length:null,dates:dateList(M,dim.date),
+    return {name:dim.label?dim.label(M):k,M,n:M.length,cs:caseCount(M),closed:M.filter(r=>!ST[r.status].open).length,open:M.filter(r=>ST[r.status].open).length,c,total:c.part+c.stock+c.hire,avg:fin.length?fin.reduce((a,x)=>a+x.days,0)/fin.length:null,dates:dateList(M,dim.date),
       flag:dim.k==="asset"?(M.some(r=>r.techCase==="dispose"||r.techCase==="replace")?"ช่างเห็นควรแทงชำรุด":M.length>=3?"ซ่อมบ่อย":""):""};
   }).sort((a,b)=>b.n-a.n||b.total-a.total);
 }
@@ -1426,18 +1455,18 @@ function dimHtml(L){
   const tot=rows.reduce((a,x)=>({n:a.n+x.n,closed:a.closed+x.closed,open:a.open+x.open,part:a.part+x.c.part,stock:a.stock+x.c.stock,hire:a.hire+x.c.hire,total:a.total+x.total}),{n:0,closed:0,open:0,part:0,stock:0,hire:0,total:0});
   const noAsset=dim.k==="asset"?L.filter(r=>isAsset(r)&&!r.assetNo).length:0,nonAsset=dim.k==="asset"?L.filter(r=>!isAsset(r)).length:0;
   return `<div class="chips noprint" id="dimChips" style="margin-bottom:10px">${DIMS.map(d=>`<span class="chip ${d.k===repDim?"on":""}" data-dim="${d.k}">${d.t}</span>`).join("")}</div>
-  <div class="tablewrap" style="max-height:none"><table id="dimTable"><thead><tr><th>${dim.t}</th>${DIM_HEAD.map(h=>`<th class="num">${h}</th>`).join("")}<th>${dim.dl}</th><th>รายการงาน</th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td>${esc(x.name)}${x.flag?`<div class="late">${x.flag}</div>`:""}</td><td class="num"><b>${x.n}</b></td><td class="num">${x.closed}</td><td class="num">${x.open}</td><td class="num">${x.c.part?money(x.c.part):"–"}</td><td class="num">${x.c.stock?money(x.c.stock):"–"}</td><td class="num">${x.c.hire?money(x.c.hire):"–"}</td><td class="num"><b>${money(x.total)}</b></td><td class="num">${x.avg!=null?x.avg.toFixed(1):"–"}</td><td style="min-width:150px">${x.dates}</td><td style="min-width:220px"><details><summary>${x.n} งาน</summary><ul class="log">${x.M.map(r=>`<li class="click" data-id="${r.id}" style="cursor:pointer">${esc(refText(r))} · ${esc(r.itemName||"")} · ${ST[r.status].t}${repairCost(r)?" · "+money(repairCost(r))+" บาท":""}</li>`).join("")}</ul></details></td></tr>`).join("")
-    +`<tr><td><b>รวม</b></td><td class="num"><b>${tot.n}</b></td><td class="num">${tot.closed}</td><td class="num">${tot.open}</td><td class="num">${money(tot.part)}</td><td class="num">${money(tot.stock)}</td><td class="num">${money(tot.hire)}</td><td class="num"><b>${money(tot.total)}</b></td><td></td><td></td><td></td></tr>`
-    :`<tr><td colspan="11" class="mute" style="text-align:center;padding:18px">ไม่มีข้อมูล</td></tr>`}</tbody></table></div>
+  <div class="tablewrap" style="max-height:none"><table id="dimTable"><thead><tr><th>${esc(dim.t)}</th>${dimHead(dim).map(h=>`<th class="num">${esc(h)}</th>`).join("")}<th>${dim.dl}</th><th>รายการงาน</th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td>${esc(x.name)}${x.flag?`<div class="late">${x.flag}</div>`:""}</td>${dim.cases?CASE_COLS.map(c=>`<td class="num">${x.cs[c[0]]||"–"}</td>`).join(""):""}<td class="num"><b>${x.n}</b></td><td class="num">${x.closed}</td><td class="num">${x.open}</td><td class="num">${x.c.part?money(x.c.part):"–"}</td><td class="num">${x.c.stock?money(x.c.stock):"–"}</td><td class="num">${x.c.hire?money(x.c.hire):"–"}</td><td class="num"><b>${money(x.total)}</b></td><td class="num">${x.avg!=null?x.avg.toFixed(1):"–"}</td><td style="min-width:150px">${x.dates}</td><td style="min-width:220px"><details><summary>${x.n} งาน</summary><ul class="log">${x.M.map(r=>`<li class="click" data-id="${r.id}" style="cursor:pointer">${esc(refText(r))} · ${esc(r.itemName||"")} · ${ST[r.status].t}${repairCost(r)?" · "+money(repairCost(r))+" บาท":""}</li>`).join("")}</ul></details></td></tr>`).join("")
+    +`<tr><td><b>รวม</b></td>${dim.cases?CASE_COLS.map(c=>`<td class="num"><b>${rows.reduce((a,x)=>a+x.cs[c[0]],0)}</b></td>`).join(""):""}<td class="num"><b>${tot.n}</b></td><td class="num">${tot.closed}</td><td class="num">${tot.open}</td><td class="num">${money(tot.part)}</td><td class="num">${money(tot.stock)}</td><td class="num">${money(tot.hire)}</td><td class="num"><b>${money(tot.total)}</b></td><td></td><td></td><td></td></tr>`
+    :`<tr><td colspan="${dim.cases?16:11}" class="mute" style="text-align:center;padding:18px">ไม่มีข้อมูล</td></tr>`}</tbody></table></div>
   ${dim.k==="asset"?`<p class="mute">นับเฉพาะครุภัณฑ์ที่มีหมายเลข${noAsset?` · ครุภัณฑ์ไม่มีหมายเลข ${noAsset} งาน`:""}${nonAsset?` · ไม่ใช่ครุภัณฑ์ ${nonAsset} งาน`:""}${noAsset||nonAsset?" (ไม่รวมในตารางนี้)":""} · ดูประวัติทุกปีงบประมาณได้ที่เมนู "ประวัติซ่อมรายครุภัณฑ์"</p>`:""}`;
 }
 function dimSheets(L){
   return DIMS.map(dim=>{
-    const rows=dimRows(L,dim),R=[[dim.t,...DIM_HEAD,dim.dl,"รายการงาน"].map(v=>({v,s:1}))];
-    rows.forEach(x=>R.push([{v:x.name+(x.flag?" ("+x.flag+")":""),s:2},{v:x.n,s:5},{v:x.closed,s:5},{v:x.open,s:5},{v:x.c.part,s:3},{v:x.c.stock,s:3},{v:x.c.hire,s:3},{v:x.total,s:3},x.avg!=null?{v:Math.round(x.avg*10)/10,s:5}:{v:"–",s:5},{v:x.dates,s:2},{v:x.M.map(r=>refText(r)+" "+(r.itemName||"")).join(", "),s:2}]));
+    const rows=dimRows(L,dim),R=[[dim.t,...dimHead(dim),dim.dl,"รายการงาน"].map(v=>({v,s:1}))],cx=x=>dim.cases?CASE_COLS.map(c=>({v:x.cs[c[0]],s:5})):[];
+    rows.forEach(x=>R.push([{v:x.name+(x.flag?" ("+x.flag+")":""),s:2},...cx(x),{v:x.n,s:5},{v:x.closed,s:5},{v:x.open,s:5},{v:x.c.part,s:3},{v:x.c.stock,s:3},{v:x.c.hire,s:3},{v:x.total,s:3},x.avg!=null?{v:Math.round(x.avg*10)/10,s:5}:{v:"–",s:5},{v:x.dates,s:2},{v:x.M.map(r=>refText(r)+" "+(r.itemName||"")).join(", "),s:2}]));
     const t=k=>rows.reduce((a,x)=>a+(k==="total"?x.total:k in x.c?x.c[k]:x[k]),0);
-    R.push([{v:"รวม",s:7},{v:t("n"),s:5},{v:t("closed"),s:5},{v:t("open"),s:5},{v:t("part"),s:6},{v:t("stock"),s:6},{v:t("hire"),s:6},{v:t("total"),s:6},{v:"",s:5},{v:"",s:2},{v:"",s:2}]);
-    return {name:dim.sh||"แยก"+dim.t.split(" ")[0].replace(/[\/?*\[\]:]/g,""),rows:R,cols:[34,9,8,8,12,12,12,14,11,30,40],landscape:true,titleRows:1,freeze:1};
+    R.push([{v:"รวม",s:7},...(dim.cases?CASE_COLS.map(c=>({v:rows.reduce((a,x)=>a+x.cs[c[0]],0),s:5})):[]),{v:t("n"),s:5},{v:t("closed"),s:5},{v:t("open"),s:5},{v:t("part"),s:6},{v:t("stock"),s:6},{v:t("hire"),s:6},{v:t("total"),s:6},{v:"",s:5},{v:"",s:2},{v:"",s:2}]);
+    return {name:dim.sh||"แยก"+dim.t.split(" ")[0].replace(/[\/?*\[\]:]/g,""),rows:R,cols:dim.cases?[30,9,9,10,12,10,9,8,8,12,12,12,14,11,30,40]:[34,9,8,8,12,12,12,14,11,30,40],landscape:true,titleRows:1,freeze:1};
   });
 }
 function reportList(){
@@ -1517,18 +1546,20 @@ const SBC_CASE={
   replace:{t:"ซ่อมไม่ได้ เสนอซื้อทดแทน/จำหน่าย",pending:true},
   dispose:{t:"ซ่อมไม่ได้ เสนอซื้อทดแทน/จำหน่าย",pending:true}
 };
-const SBC_NOFIX_NOTE="ยังไม่ระบุผู้ซ่อม ลงข้อมูลภายหลัง",SBC_PENDING_NOTE="รอ สบช. เพิ่มตัวเลือก",SBC_HIRE_NOTE="ค่าจ้างยังไม่ทราบ ลงเพิ่มเมื่อได้ราคา";
+const SBC_NOFIX_NOTE="ยังไม่ระบุร้านซ่อม ลงข้อมูลภายหลัง",SBC_PENDING_NOTE="รอ สบช. เพิ่มตัวเลือก",SBC_HIRE_NOTE="ค่าจ้างยังไม่ทราบ ลงเพิ่มเมื่อได้ราคา";
 const sbcCan=()=>CLOUD.role()==="admin";
 const sbcDone=r=>!!(r.sbc&&r.sbc.done);
 /* ค่าจ้างซ่อมจริงนับเมื่อกรอกไว้ และผู้ซ่อมไม่ใช่ "ซ่อมเอง (ช่างวิทยาลัย)" */
-const sbcHasHire=r=>String(r.fixBy||"").trim()!==FIXBY_SELF&&r.hireCost!==""&&r.hireCost!=null&&isFinite(parseFloat(r.hireCost));
+const sbcHasHire=r=>r.techCase==="hire"&&r.hireCost!==""&&r.hireCost!=null&&isFinite(parseFloat(r.hireCost));
 function sbcCost(r){return Math.round((repairCost(r)+(sbcHasHire(r)?num(r.hireCost):0))*100)/100;}
 function dmy(iso){const p=pd(iso);return p?String(p.d).padStart(2,"0")+"/"+String(p.m).padStart(2,"0")+"/"+p.y:"";}
 function ymTh(ym){const[y,m]=String(ym).split("-").map(Number);return TM[m-1]+" "+(y+543);}
-function sbcFixBy(r){
-  const f=String(r.fixBy||"").trim();if(f)return f;
-  const p=(r.parts||[]).find(x=>x.kind==="hire"&&String(x.vendor||"").trim());return p?String(p.vendor).trim():"";
-}
+/* ผู้ซ่อมตามตัวเลือก สบช.: ซ่อมเอง = "ซ่อมเอง" · จ้าง = ชื่อร้าน · แทงชำรุด = "-" */
+const SBC_SELF="ซ่อมเอง";
+function sbcShop(r){const v=shopOf(r);if(v)return v;const p=(r.parts||[]).find(x=>x.kind==="hire"&&String(x.vendor||"").trim());return p?String(p.vendor).trim():"";}
+function sbcFixBy(r){if(SELF_CASES.includes(r.techCase))return SBC_SELF;if(r.techCase==="hire")return sbcShop(r);if(WO_CASES.includes(r.techCase))return "-";return "";}
+const sbcNoShop=r=>r.techCase==="hire"&&!sbcShop(r);
+const sbcMissing=r=>sbcNoShop(r)||!respOf(r);
 function sbcRow(r){
   const c=SBC_CASE[r.techCase]||null,notes=[];
   const ref=[r.regNo?"ทะเบียนคุม "+r.regNo:"",r.techNo?"ใบช่าง "+r.techNo:""].filter(Boolean).join(" · ");if(ref)notes.push(ref);
@@ -1539,8 +1570,8 @@ function sbcRow(r){
   if(c&&c.pending)notes.push(SBC_PENDING_NOTE);
   if(!c)notes.push("ยังไม่ระบุกรณีของความเห็นช่าง");
   if(!String(r.assetNo||"").trim())notes.push("ไม่มีเลขครุภัณฑ์");
-  const fb=sbcFixBy(r);if(!fb)notes.push(SBC_NOFIX_NOTE);
-  return {noFix:!fb,id:r.id,reg:r.regNo||"",asset:String(r.assetNo||"").trim(),name:r.itemName||"",memo:dmy(r.memoDate),tech:dmy(r.techDate),
+  notes.push(respOf(r)?"ช่างผู้รับผิดชอบ: "+respOf(r):RESP_EMPTY_NOTE);if(sbcNoShop(r))notes.push(SBC_NOFIX_NOTE);
+  return {noFix:sbcMissing(r),noShop:sbcNoShop(r),id:r.id,reg:r.regNo||"",asset:String(r.assetNo||"").trim(),name:r.itemName||"",memo:dmy(r.memoDate),tech:dmy(r.techDate),
     caseT:c?c.t:"",pending:!!(c&&c.pending)||!c,detail:(r.symptom||"")+(String(r.techOpinion||"").trim()?" / ความเห็นช่าง: "+r.techOpinion:""),
     cost:sbcCost(r),fixBy:sbcFixBy(r),note:notes.join(" · "),noAsset:!String(r.assetNo||"").trim()};
 }
@@ -1548,14 +1579,14 @@ function sbcBase(){return DB.repairs.filter(r=>isAsset(r)&&r.techDate&&r.status!
 function sbcMonths(){const set=new Set(sbcBase().map(r=>r.techDate.slice(0,7)));set.add(todayISO().slice(0,7));return [...set].sort().reverse();}
 function sbcList(m,showDone,noFix){
   /* ปกติ: งานที่ยังไม่ลง ถึงเดือนที่เลือก · ติ๊ก "แสดงเฉพาะงานที่ลงแล้ว": เฉพาะงานที่ลงแล้วของเดือนนั้น (ตามวันที่ช่างหรือวันที่ลง) */
-  return sbcBase().filter(r=>showDone?(sbcDone(r)&&(r.techDate.slice(0,7)===m||String(r.sbc.date||"").slice(0,7)===m)):(!sbcDone(r)&&r.techDate.slice(0,7)<=m)).filter(r=>!noFix||!sbcFixBy(r))
+  return sbcBase().filter(r=>showDone?(sbcDone(r)&&(r.techDate.slice(0,7)===m||String(r.sbc.date||"").slice(0,7)===m)):(!sbcDone(r)&&r.techDate.slice(0,7)<=m)).filter(r=>!noFix||sbcMissing(r))
     .sort((a,b)=>a.techDate.localeCompare(b.techDate)||regSort(a,b));
 }
 /* สิ่งที่เปลี่ยนหลังลง สบช.: ค่าใช้จ่าย และผู้ซ่อม (เทียบผู้ซ่อมเฉพาะงานที่เก็บ fixBy ไว้ตอนทำเครื่องหมาย) */
 function sbcChanges(r){
   if(!sbcDone(r))return [];const a=[],now=sbcCost(r),was=num(r.sbc.cost);
   if(Math.abs(now-was)>0.004)a.push({k:"cost",t:"ค่าใช้จ่าย",was,now});
-  if(Object.prototype.hasOwnProperty.call(r.sbc,"fixBy")){const fw=String(r.sbc.fixBy||""),fn=sbcFixBy(r);if(fw!==fn)a.push({k:"fixBy",t:"ผู้ซ่อม",was:fw,now:fn});}
+  if(r.sbc.fv===2){ /* เทียบผู้ซ่อมเฉพาะที่ลงด้วยกติกาผู้ซ่อมตามกรณี (fv 2) */const fw=String(r.sbc.fixBy||""),fn=sbcFixBy(r);if(fw!==fn)a.push({k:"fixBy",t:"ผู้ซ่อม",was:fw,now:fn});}
   return a;
 }
 const sbcChgTxt=c=>c.k==="cost"?`ค่าใช้จ่าย ${money(c.was)} → ${money(c.now)} บาท`:`ผู้ซ่อม ${c.was||"(ว่าง)"} → ${c.now||"(ว่าง)"}`;
@@ -1571,12 +1602,12 @@ function renderSbc(){
   $("#sbcMonth").innerHTML=ms.map(m=>`<option value="${esc(m)}">${esc(ymTh(m))}</option>`).join("");$("#sbcMonth").value=sbcM;
   const L=sbcFilt(),ids=new Set(L.map(r=>r.id));
   [...sbcSel].forEach(id=>{const r=byId(id);if(!ids.has(id)||!r||sbcDone(r))sbcSel.delete(id);});
-  const pend=L.filter(r=>!sbcDone(r)),nofix=pend.filter(r=>!sbcFixBy(r)).length,cur=pend.filter(r=>r.techDate.slice(0,7)===sbcM).length,old=pend.length-cur,dn=L.length-pend.length;
+  const pend=L.filter(r=>!sbcDone(r)),nofix=pend.filter(sbcMissing).length,cur=pend.filter(r=>r.techDate.slice(0,7)===sbcM).length,old=pend.length-cur,dn=L.length-pend.length;
   const rows=L.map((r,i)=>{const x=sbcRow(r),d=sbcDone(r);
-    return `<tr class="${x.noAsset?"sbcO":""} ${d?"sbcD":""}"><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}" title="เปิดใบซ่อม">${esc(x.reg||"(ไม่มีเลข)")}</a></td><td>${esc(x.asset)}</td><td>${esc(x.name)}</td><td style="white-space:nowrap">${esc(x.memo)}</td><td style="white-space:nowrap">${esc(x.tech)}${r.techDate.slice(0,7)<sbcM?`<div class="mute">ค้างจาก ${esc(ymTh(r.techDate.slice(0,7)))}</div>`:""}</td><td class="${x.pending?"sbcY":""}">${esc(x.caseT)}</td><td>${esc(x.detail)}</td><td class="num">${money(x.cost)}</td><td class="${x.noFix?"sbcF":""}">${esc(x.fixBy)}</td><td>${esc(x.note)}</td>`+
+    return `<tr class="${x.noAsset?"sbcO":""} ${d?"sbcD":""}"><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}" title="เปิดใบซ่อม">${esc(x.reg||"(ไม่มีเลข)")}</a></td><td>${esc(x.asset)}</td><td>${esc(x.name)}</td><td style="white-space:nowrap">${esc(x.memo)}</td><td style="white-space:nowrap">${esc(x.tech)}${r.techDate.slice(0,7)<sbcM?`<div class="mute">ค้างจาก ${esc(ymTh(r.techDate.slice(0,7)))}</div>`:""}</td><td class="${x.pending?"sbcY":""}">${esc(x.caseT)}</td><td>${esc(x.detail)}</td><td class="num">${money(x.cost)}</td><td class="${x.noShop?"sbcF":""}">${esc(x.fixBy)}</td><td>${esc(x.note)}</td>`+
       `<td style="text-align:center;white-space:nowrap">${d?`<div class="mute">ลงแล้ว ${esc(dmy(r.sbc.date))}${r.sbc.by?"<br>"+esc(r.sbc.by):""}</div><button class="sm danger" data-sbcundo="${esc(r.id)}">ยกเลิกเครื่องหมาย</button>`:`<input type="checkbox" data-sbcpick="${esc(r.id)}" ${sbcSel.has(r.id)?"checked":""} style="width:18px;height:18px">`}</td></tr>`;}).join("");
   const tot=L.reduce((a,r)=>a+sbcCost(r),0),F=sbcFixList();
-  box.innerHTML=`<p class="mute" id="sbcSum">ยังไม่ลง ${pend.length} รายการ (เดือน${esc(ymTh(sbcM))} ${cur} · ค้างจากเดือนก่อน ${old})${dn?` · ลงแล้ว ${dn} รายการ`:""} · <b id="sbcNoFixN" style="color:var(--warn)">ยังไม่ระบุผู้ซ่อม ${nofix} รายการ</b> · เลือกไว้ ${sbcSel.size} รายการ <span class="sbcLeg" style="background:#fff3c4"></span>${esc(SBC_PENDING_NOTE)} <span class="sbcLeg" style="background:#ffe1c2"></span>ไม่มีเลขครุภัณฑ์ / ยังไม่ระบุผู้ซ่อม</p>`+
+  box.innerHTML=`<p class="mute" id="sbcSum">ยังไม่ลง ${pend.length} รายการ (เดือน${esc(ymTh(sbcM))} ${cur} · ค้างจากเดือนก่อน ${old})${dn?` · ลงแล้ว ${dn} รายการ`:""} · <b id="sbcNoFixN" style="color:var(--warn)">ยังไม่ระบุผู้ซ่อม/ช่าง ${nofix} รายการ</b> · เลือกไว้ ${sbcSel.size} รายการ <span class="sbcLeg" style="background:#fff3c4"></span>${esc(SBC_PENDING_NOTE)} <span class="sbcLeg" style="background:#ffe1c2"></span>ไม่มีเลขครุภัณฑ์ / ยังไม่ระบุผู้ซ่อม</p>`+
     `<div class="tablewrap"><table id="sbcTable"><thead><tr>${SBC_HEAD.map(h=>`<th>${esc(h)}</th>`).join("")}<th style="white-space:nowrap">ติ๊กเลือก<br><input type="checkbox" id="sbcAll" title="เลือกทั้งหมด" style="width:18px;height:18px"></th></tr></thead><tbody>${rows||`<tr><td colspan="12" class="mute" style="text-align:center;padding:20px">ไม่มีงานที่ต้องลง สบช. ถึงเดือนนี้</td></tr>`}</tbody>`+
     `<tfoot><tr><td colspan="8" class="num"><b>รวมค่าใช้จ่าย</b></td><td class="num"><b id="sbcTotal">${money(tot)}</b></td><td colspan="3"></td></tr></tfoot></table></div>`+
     (F.length?`<div class="card" style="margin-top:14px" id="sbcFixBox"><h3 style="margin-top:0">ต้องแก้ใน สบช. (${F.length} รายการ)</h3><p class="mute">ค่าใช้จ่ายหรือผู้ซ่อมเปลี่ยนหลังจากลง สบช. แล้ว เช่น กรอกค่าจ้างหรือผู้ซ่อมภายหลัง แก้ใน สบช. แล้วกด "แก้ใน สบช. แล้ว"</p><div class="tablewrap" style="max-height:none"><table><thead><tr><th>ลำดับ</th><th>เลขทะเบียนคุม</th><th>เลขครุภัณฑ์</th><th>ชื่อครุภัณฑ์</th><th>ลง สบช. เมื่อ</th><th>เปลี่ยนอะไร</th><th>ค่าที่ลงไว้ → ค่าปัจจุบัน</th><th></th></tr></thead><tbody>${F.map((r,i)=>{const C=sbcChanges(r);return `<tr><td class="num">${i+1}</td><td><a href="#" data-sbcopen="${esc(r.id)}">${esc(r.regNo||"(ไม่มีเลข)")}</a></td><td>${esc(r.assetNo||"")}</td><td>${esc(r.itemName||"")}</td><td>${esc(dmy(r.sbc.date))}</td><td>${esc(C.map(c=>c.t).join(" / "))}</td><td>${C.map(c=>esc(sbcChgTxt(c))+(c.k==="cost"?` <span class="mute">(${c.now>c.was?"+":""}${money(c.now-c.was)})</span>`:"")).join("<br>")}</td><td><button class="sm pri" data-sbcfix="${esc(r.id)}">แก้ใน สบช. แล้ว</button></td></tr>`;}).join("")}</tbody></table></div></div>`:"");
@@ -1589,9 +1620,9 @@ function sbcMark(){
   if(!sbcCan())return;const L=[...sbcSel].map(byId).filter(r=>r&&!sbcDone(r));
   if(!L.length){toast("ติ๊กเลือกงานที่ลงในระบบ สบช. แล้วก่อน");return;}
   if(!confirm(`ทำเครื่องหมายว่าลง สบช. แล้ว ${L.length} รายการ?\n(ยกเลิกเครื่องหมายภายหลังได้)`))return;
-  const nf=L.filter(r=>!sbcFixBy(r)).length;
-  if(nf&&!confirm(`มี ${nf} งานที่ยังไม่ระบุผู้ซ่อม ยืนยันทำเครื่องหมายหรือไม่`))return;
-  const d=todayISO();L.forEach(r=>{const c=sbcCost(r),fb=sbcFixBy(r);r.sbc={done:true,date:d,by:ME(),cost:c,fixBy:fb};sbcLog(r,`ลง สบช. แล้ว (ค่าใช้จ่าย ${money(c)} บาท · ผู้ซ่อม ${fb||"ยังไม่ระบุ"})`);});
+  const nf=L.filter(sbcMissing).length;
+  if(nf&&!confirm(`มี ${nf} งานที่ยังไม่ระบุผู้ซ่อม (ร้านซ่อม หรือช่างผู้รับผิดชอบ) ยืนยันทำเครื่องหมายหรือไม่`))return;
+  const d=todayISO();L.forEach(r=>{const c=sbcCost(r),fb=sbcFixBy(r);r.sbc={done:true,date:d,by:ME(),cost:c,fixBy:fb,fv:2};sbcLog(r,`ลง สบช. แล้ว (ค่าใช้จ่าย ${money(c)} บาท · ผู้ซ่อม ${fb||"ยังไม่ระบุ"})`);});
   sbcSel.clear();save();renderAll();toast(`ทำเครื่องหมายลง สบช. แล้ว ${L.length} รายการ`);
 }
 function sbcUndo(id){
@@ -1602,14 +1633,14 @@ function sbcUndo(id){
 }
 function sbcFixed(id){
   if(!sbcCan())return;const r=byId(id);if(!r||!sbcDone(r))return;
-  const C=sbcChanges(r);if(!C.length)return;r.sbc.cost=sbcCost(r);r.sbc.fixBy=sbcFixBy(r);r.sbc.fixedAt=todayISO();sbcLog(r,"แก้ใน สบช. แล้ว: "+C.map(sbcChgTxt).join(" · "));
+  const C=sbcChanges(r);if(!C.length)return;r.sbc.cost=sbcCost(r);r.sbc.fixBy=sbcFixBy(r);r.sbc.fv=2;r.sbc.fixedAt=todayISO();sbcLog(r,"แก้ใน สบช. แล้ว: "+C.map(sbcChgTxt).join(" · "));
   save();renderAll();toast("บันทึกว่าแก้ใน สบช. แล้ว");
 }
 function sbcExport(){
   if(!sbcCan())return;const pickN=sbcSel.size,L=sbcFilt().filter(r=>!pickN||sbcSel.has(r.id)); /* ติ๊กไว้ → ส่งออกเฉพาะที่ติ๊ก */
   if(!L.length){toast("ไม่มีรายการให้ส่งออก");return;}
   const R=[[{v:"รายการลงประวัติซ่อมในระบบครุภัณฑ์ สบช. เดือน"+ymTh(sbcM)+($("#sbcShowDone").checked?" (เฉพาะงานที่ลงแล้ว)":" (รวมงานค้างจากเดือนก่อน)")+(pickN?" · เฉพาะที่เลือก "+pickN+" รายการ":""),s:4}],SBC_HEAD.map(h=>({v:h,s:1}))];
-  L.forEach((r,i)=>{const x=sbcRow(r),t=x.noAsset?9:2,c=x.pending?8:t;R.push([{v:i+1,s:x.noAsset?9:5},{v:x.reg,s:t},{v:x.asset,s:t},{v:x.name,s:t},{v:x.memo,s:t},{v:x.tech,s:t},{v:x.caseT,s:c},{v:x.detail,s:t},{v:x.cost,s:x.noAsset?10:3},{v:x.fixBy,s:x.noFix?9:t},{v:x.note+(sbcDone(r)?" · ลง สบช. แล้ว "+dmy(r.sbc.date):""),s:t}]);});
+  L.forEach((r,i)=>{const x=sbcRow(r),t=x.noAsset?9:2,c=x.pending?8:t;R.push([{v:i+1,s:x.noAsset?9:5},{v:x.reg,s:t},{v:x.asset,s:t},{v:x.name,s:t},{v:x.memo,s:t},{v:x.tech,s:t},{v:x.caseT,s:c},{v:x.detail,s:t},{v:x.cost,s:x.noAsset?10:3},{v:x.fixBy,s:x.noShop?9:t},{v:x.note+(sbcDone(r)?" · ลง สบช. แล้ว "+dmy(r.sbc.date):""),s:t}]);});
   R.push([{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"",s:2},{v:"รวมค่าใช้จ่าย",s:7},{v:Math.round(L.reduce((a,r)=>a+sbcCost(r),0)*100)/100,s:6},{v:"",s:2},{v:L.length+" รายการ",s:2}]);
   const sheets=[{name:"ลง สบช.",rows:R,cols:[6,12,24,26,11,11,26,40,12,22,40],titleRows:2,freeze:2,landscape:true}];
   const F=sbcFixList();
@@ -1629,7 +1660,6 @@ function fillLists(){
   $("#dlBuildings").innerHTML=S().buildings.map(u=>`<option value="${esc(u)}">`).join("");
   $("#dlUoms").innerHTML=S().uoms.map(u=>`<option value="${esc(u)}">`).join("");
   $("#dlVendors").innerHTML=S().vendors.map(v=>`<option value="${esc(v.name)}">`).join("");
-  $("#dlFixBy").innerHTML=`<option value="${esc(FIXBY_SELF)}">`+S().vendors.filter(v=>v.name&&v.name!==FIXBY_SELF).map(v=>`<option value="${esc(v.name)}">`).join("");
   $("[name=status]").innerHTML=Object.entries(ST).map(([k,v])=>`<option value="${k}">${v.t}</option>`).join("");
 
 }
@@ -1649,7 +1679,7 @@ function init(){
   $$("#frm input[type=date]").forEach(i=>{const sp=document.createElement("span");sp.className="thd";i.after(sp);i.addEventListener("input",showThaiDates);i.addEventListener("change",showThaiDates);});
   $("#tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;$$("#tabs button").forEach(x=>x.classList.toggle("on",x===b));curView=b.dataset.v;$$("main>section").forEach(s=>s.classList.toggle("on",s.id==="v-"+curView));renderAll();});
   $("#btnNew").onclick=()=>openForm(null);
-  ["#fFy","#fUnit","#fLate"].forEach(s=>$(s).onchange=renderReg);$("#fQ").oninput=renderReg;
+  ["#fFy","#fUnit","#fLate","#fRepl"].forEach(s=>$(s).onchange=renderReg);$("#fQ").oninput=renderReg;
   $("#fQ").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();const L=filtered();if(L.length===1)openForm(L[0]);else if(!L.length)toast("ไม่พบใบซ่อมที่ค้นหา");}});
   $("#stChips").onclick=e=>{const c=e.target.closest("[data-st]");if(!c)return;fStatus=c.dataset.st;renderReg();};
   $("#regTable").onclick=e=>{
@@ -1661,7 +1691,7 @@ function init(){
   };
   $("#assetTable").onclick=e=>{const t=e.target.closest("[data-id]");if(t)openForm(byId(t.dataset.id));};
   $("#aQ").oninput=renderAsset;$("#aType").onchange=renderAsset;$("#aMin").onchange=renderAsset;
-  $("#btnXlsx").onclick=()=>{const fy=$("#fFy").value;exportRegister(filtered(),fy?+fy:null,!!fy&&!fStatus&&!$("#fUnit").value&&!$("#fQ").value&&!$("#fLate").checked);};
+  $("#btnXlsx").onclick=()=>{const fy=$("#fFy").value;exportRegister(filtered(),fy?+fy:null,!!fy&&!fStatus&&!$("#fUnit").value&&!$("#fQ").value&&!$("#fLate").checked&&!$("#fRepl").checked);};
   $("#rFy").onchange=renderReport;
   $("#btnRepXlsx").onclick=()=>{const fy=+$("#rFy").value;exportRegister(reportList(),fy,true,true);};
   ["#rFrom","#rTo"].forEach(x=>$(x).onchange=renderReport);
@@ -1702,6 +1732,8 @@ function init(){
   $("#supplyPreset").addEventListener("change",e=>{supplyUi(e.target.value);if(e.target.value==="other")$("[name=supplyOpinion]").focus();});
   $("[name=techVerdict]").addEventListener("change",e=>{caseOptions(e.target.value,"");fixByUi();liveStatus();});
   $("[name=techCase]").addEventListener("change",fixByUi);$("[name=fixBy]").addEventListener("input",fixByUi);
+  ["techName","respTech"].forEach(n=>{$(`[name=${n}]`).addEventListener("input",fixByUi);$(`[name=${n}]`).addEventListener("change",fixByUi);});
+  ["approval","approvalDate"].forEach(n=>$(`[name=${n}]`).addEventListener("change",liveStatus));
   ["doneDate","returnDate"].forEach(n=>$(`[name=${n}]`).addEventListener("change",liveStatus));
   $("[name=techCase]").addEventListener("change",liveStatus);
   $("[name=status]").addEventListener("change",()=>{$("#stHint").textContent="";});
@@ -1738,7 +1770,7 @@ function init(){
   $("#btnJsonGo").onclick=()=>{const j=buildJson();if(!j)return;
     download(`ข้อมูลงาน_${j.method==="hire"?"จ้าง":"ซื้อ"}ซ่อม_${(jRepair.regNo||jRepair.techNo||"").replace(/\//g,"-")}.json`,new Blob([JSON.stringify(j,null,1)],{type:"application/json"}));
     jRepair.logs=jRepair.logs||[];jRepair.logs.push({at:nowStamp(),text:`ทำไฟล์ข้อมูลงาน${j.method==="hire"?"จ้าง":"ซื้อ"} ยอด ${money(j.repairRef.total)} บาท`,by:ME()});
-    const jv=$("#jVendor").value.trim();if(jv&&!String(jRepair.fixBy||"").trim()&&(j.method==="hire"||jRepair.techCase==="hire")){jRepair.fixBy=jv;jRepair.logs.push({at:nowStamp(),text:"ใส่ผู้ซ่อม/ร้านซ่อม: "+jv,by:ME()});}
+    const jv=$("#jVendor").value.trim();if(jv&&!shopOf(jRepair)&&(j.method==="hire"||jRepair.techCase==="hire")){jRepair.fixBy=jv;jRepair.logs.push({at:nowStamp(),text:"ใส่ผู้ซ่อม/ร้านซ่อม: "+jv,by:ME()});}
     const ws=j.method==="hire"?"waitHire":"waitBuy";
     if(jRepair.status==="received"||jRepair.status==="repairing"){jRepair.logs.push({at:nowStamp(),text:`เปลี่ยนสถานะ ${ST[jRepair.status].t} → ${ST[ws].t}`,by:ME()});jRepair.status=ws;}
     jRepair.updatedAt=nowStamp();save();$("#dlgJ").close();renderAll();toast("ดาวน์โหลดไฟล์ข้อมูลงานแล้ว เปิดในระบบเอกสารพัสดุด้วยปุ่ม \"เปิดไฟล์ข้อมูล\"");};
