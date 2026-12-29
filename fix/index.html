@@ -511,10 +511,20 @@ async function loadMemberPick() {
   MEMBER_PICK_LOADING = false;
   if (MEMBER_PICK) { fillOnBehalf(); if (ROLE === "central") renderView(); }
 }
+/* ค้นหาบุคคล (ใช้ร่วมกันทุกช่องเลือกบุคคล): ไม่สนตัวพิมพ์ ช่องว่าง และคำนำหน้า (นาย นาง นางสาว ฯลฯ) */
+var PERSON_PREFIX = /^(นางสาว|นาง|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|ว่าที่ร้อยตรี|ว่าที่ร\.ต\.)/;
+function personNorm(t) { var x = String(t || "").toLowerCase().replace(/\s+/g, ""), y; do { y = x; x = x.replace(PERSON_PREFIX, ""); } while (x !== y); return x; }
+function personMatch(m, q, withEmail) { var n = personNorm(q); if (!n) return true; return (personNorm(m.name) + "|" + personNorm(m.position) + (withEmail ? "|" + personNorm(m.email) : "")).indexOf(n) >= 0; }
 function fillOnBehalf() {
-  var sel = $("reqOnBehalf"); if (!sel || !MEMBER_PICK) return; var cur = sel.value;
-  sel.innerHTML = '<option value="">👤 ตัวฉันเอง (' + esc(ME.name) + ")</option>" + MEMBER_PICK.filter(function (m) { return m.email !== ME.email; }).map(function (m) { return '<option value="' + attr(m.email) + '">' + esc(m.name) + (m.position ? " (" + esc(m.position) + ")" : "") + "</option>"; }).join("");
-  sel.value = cur; onBehalfChange();
+  var sel = $("reqOnBehalf"); if (!sel || !MEMBER_PICK) return; var cur = sel.value, qEl = $("reqOnBehalfQ"), q = qEl ? qEl.value : "";
+  var all = MEMBER_PICK.filter(function (m) { return m.email !== ME.email; }), L = all.filter(function (m) { return personMatch(m, q); });
+  var opt = function (m, extra) { return '<option value="' + attr(m.email) + '">' + esc(m.name) + (m.position ? " (" + esc(m.position) + ")" : "") + (extra || "") + "</option>"; };
+  var keep = cur && !L.some(function (m) { return m.email === cur; }) ? all.filter(function (m) { return m.email === cur; })[0] : null;
+  sel.innerHTML = '<option value="">👤 ตัวฉันเอง (' + esc(ME.name) + ")</option>" + (keep ? opt(keep, " — เลือกไว้") : "") + L.map(function (m) { return opt(m); }).join("");
+  sel.value = cur;
+  var none = $("reqOnBehalfNone"); if (none) none.style.display = personNorm(q) && !L.length ? "" : "none";
+  if (personNorm(q) && L.length === 1 && sel.value !== L[0].email) { sel.value = L[0].email; }
+  onBehalfChange();
 }
 function onBehalfChange() { var sel = $("reqOnBehalf"), n = $("reqOnBehalfNote"); if (!sel || !n) return; n.style.display = sel.value ? "" : "none"; }
 
@@ -1436,7 +1446,7 @@ function selfWriterInner() {
 }
 function requesterHTML() {
   return selfWriterHTML() + '<div class="grid grid-2"><div class="card"><h2>➕ แจ้งซ่อมใหม่</h2><p class="hint">ผู้แจ้งดึงจากบัญชีที่เข้าสู่ระบบ วันที่/เวลาและเลขแจ้งซ่อมออกให้อัตโนมัติ</p><form id="reqForm" autocomplete="off">' +
-    (canPickMembers() ? '<label class="field"><span class="lab">ผู้แจ้งซ่อม (เลือกชื่อคนอื่นได้ถ้ากรอกแทน)</span><select id="reqOnBehalf" class="inp" onchange="onBehalfChange()"><option value="">👤 ตัวฉันเอง (' + esc(ME.name) + ")</option></select>" +
+    (canPickMembers() ? '<label class="field"><span class="lab">ผู้แจ้งซ่อม (เลือกชื่อคนอื่นได้ถ้ากรอกแทน)</span><input type="text" id="reqOnBehalfQ" class="inp" placeholder="พิมพ์ชื่อหรือตำแหน่งเพื่อค้นหา…" autocomplete="off" oninput="fillOnBehalf()" style="margin-bottom:6px"><span id="reqOnBehalfNone" class="hint" style="display:none;color:#b45309">ไม่พบชื่อที่ค้นหา</span><select id="reqOnBehalf" class="inp" onchange="onBehalfChange()"><option value="">👤 ตัวฉันเอง (' + esc(ME.name) + ")</option></select>" +
       '<span id="reqOnBehalfNote" class="hint" style="display:none;color:#b45309">งานนี้จะเป็นของคนที่เลือก (เห็นสถานะ/ได้อีเมล) · ระบบบันทึกว่าคุณกรอกแทน · ใส่เบอร์โทรของผู้แจ้งตัวจริง</span></label>'
      : '<div class="lock-note" style="margin-bottom:12px">👤 ผู้แจ้ง: ' + esc(ME.name) + (ME.position ? " (" + esc(ME.position) + ")" : "") + "</div>") +
     (canBackfill() ? '<label class="field" id="reqDateWrap"><span class="lab">วันที่แจ้ง (ตามเอกสาร)<span class="req"> *</span></span><input type="date" id="reqDate" class="inp" value="' + todayInput() + '" min="' + bfFyStart() + '" max="' + todayInput() + '"><span class="hint">ค่าเริ่มต้นคือวันนี้ · เปลี่ยนได้ถ้าเอกสารแจ้งก่อนหน้า (ตั้งแต่ ' + esc(fmtDate(bfFyStart())) + ")</span></label>" : "") +
@@ -1702,13 +1712,14 @@ function bfWhCheck() {
   if (dup) { var w = bfEl("div", null, "⚠️ เลข " + v + " ถูกใช้แล้วในปีงบนี้ กรุณาตรวจสอบ"); w.style.cssText = "color:#b91c1c;font-weight:600;margin-top:4px"; h.appendChild(w); }
 }
 function bfReqFill() {
-  var sel = $("bfReq"); if (!sel || !BF_MEMBERS) return; var cur = sel.value, q = ($("bfReqQ").value || "").trim().toLowerCase().replace(/\s+/g, "");
-  var L = BF_MEMBERS.filter(function (m) { return !q || (String(m.name || "") + String(m.position || "") + String(m.email || "")).toLowerCase().replace(/\s+/g, "").indexOf(q) >= 0; });
+  var sel = $("bfReq"); if (!sel || !BF_MEMBERS) return; var cur = sel.value, q = $("bfReqQ").value || "";
+  var L = BF_MEMBERS.filter(function (m) { return personMatch(m, q, true); });
   sel.textContent = "";
   L.forEach(function (m) { var o = bfEl("option", null, (m.name || m.email) + (m.position ? " — " + m.position : "")); o.value = m.email; sel.appendChild(o); });
   if (cur && L.some(function (m) { return m.email === cur; })) sel.value = cur;
   else if (cur) { var m0 = BF_MEMBERS.find(function (m) { return m.email === cur; }); if (m0) { var o0 = bfEl("option", null, (m0.name || m0.email) + " (เลือกไว้)"); o0.value = cur; sel.insertBefore(o0, sel.firstChild); sel.value = cur; } }
-  $("bfReqInfo").textContent = "พบ " + L.length + " คน จากทั้งหมด " + BF_MEMBERS.length + " คน — คลิกชื่อเพื่อเลือก";
+  if (personNorm(q) && L.length === 1 && sel.value !== L[0].email) sel.value = L[0].email;
+  $("bfReqInfo").textContent = personNorm(q) && !L.length ? "ไม่พบชื่อที่ค้นหา" : "พบ " + L.length + " คน จากทั้งหมด " + BF_MEMBERS.length + " คน — คลิกชื่อเพื่อเลือก";
 }
 function bfTechRender() {
   var box = $("bfTechs"); if (!box || !BF_MEMBERS) return; box.textContent = "";
