@@ -1182,29 +1182,60 @@ async function matLoad() {
   if (!MAT || MAT.id !== id) return; MAT.loaded = true; if (!MAT.rows.length) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matToggle();
 }
 function matToggle() { var w = $("matWrap"), s = $("modalSelect"); if (!w) return; var on = s && REASONS_RETURN_TO_TECH.indexOf(s.value) >= 0; w.style.display = on ? "" : "none"; if (on) w.innerHTML = matEditorHTML(s.value); }
+/* ราคาต่อหน่วย: กรอกได้เฉพาะผู้ดูแลระบบ/พัสดุ (ฐานข้อมูลตรวจสิทธิ์ซ้ำ ช่างส่งราคามาก็ใช้ราคาเดิม) */
+var MAT_NOTE = "ราคาต่อหน่วยให้พัสดุกรอก ราคาจะส่งไปทะเบียนคุมการแจ้งซ่อมเมื่อช่องราคาในทะเบียนคุมยังว่าง ถ้าทะเบียนคุมมีราคาแล้ว ให้แก้ที่ทะเบียนคุม";
+function matPriceCan() { return isAdmin() || canAct("warehouse"); }
+/* "" = ว่าง · NaN = ผิดรูปแบบ · ตัด , และช่องว่าง */
+function matNum(v) { var t = String(v == null ? "" : v).replace(/[,\s]/g, ""); if (t === "") return ""; return /^-?[0-9]+(\.[0-9]+)?$/.test(t) || /^-?\.[0-9]+$/.test(t) ? Number(t) : NaN; }
+function matFmt(n) { return Number(n).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function matLineSum(m) { var p = matNum(m.price), q = Number(String(m.qty || "").replace(/[,\s]/g, "")); return p === "" || !isFinite(p) || !isFinite(q) || String(m.qty || "").trim() === "" ? null : p * q; }
+function matSumTxt(m) { var x = matLineSum(m); return x == null ? "-" : matFmt(x); }
+function matTotalTxt() { var t = 0; MAT.rows.forEach(function (m) { var x = matLineSum(m); if (x != null) t += x; }); return matFmt(t); }
+function matPriceTxt(m) { var p = matNum(m.price); return p === "" ? "รอพัสดุกรอก" : isFinite(p) ? matFmt(p) : String(m.price); }
+function matSums() { MAT.rows.forEach(function (m, i) { var el = $("matSum" + i); if (el) el.textContent = matSumTxt(m); }); var t = $("matTotal"); if (t) t.textContent = matTotalTxt(); }
 function matEditorHTML(reason) {
   if (!MAT || !MAT.loaded) return '<div class="hint">⏳ กำลังโหลดรายการวัสดุ...</div>';
   var verb = reason === "จัดซื้อวัสดุ" ? "ขอซื้อ" : reason === "เบิกวัสดุในคลัง" ? "ขอเบิก" : "ขอซื้อ/ขอเบิก";
-  return '<div class="lab" style="margin-bottom:4px">รายการวัสดุที่' + verb + '<span class="req"> *</span></div><div style="overflow-x:auto"><table class="simple" style="width:100%"><thead><tr><th style="width:36px">ที่</th><th>รายการ</th><th style="width:90px">จำนวน</th><th style="width:90px">หน่วย</th><th style="width:40px"></th></tr></thead><tbody>' +
-    MAT.rows.map(function (m, i) { return "<tr><td>" + (i + 1) + '</td><td><input class="inp" maxlength="150" value="' + attr(m.name) + '" placeholder="เช่น หลอดไฟ LED 18W" oninput="MAT.rows[' + i + '].name=this.value"></td><td><input class="inp" type="number" min="0" step="any" value="' + attr(m.qty) + '" oninput="MAT.rows[' + i + '].qty=this.value"></td><td><input class="inp" maxlength="20" value="' + attr(m.unit) + '" placeholder="หลอด" oninput="MAT.rows[' + i + '].unit=this.value"></td><td><button type="button" class="btn btn-ghost btn-sm" title="ลบแถว" onclick="matDel(' + i + ')">✕</button></td></tr>'; }).join("") +
+  var pc = !!MAT.showPrice, pe = pc && matPriceCan();
+  return '<div class="lab" style="margin-bottom:4px">รายการวัสดุที่' + verb + '<span class="req"> *</span></div><div style="overflow-x:auto"><table class="simple" style="width:100%"><thead><tr><th style="width:36px">ที่</th><th>รายการ</th><th style="width:90px">จำนวน</th><th style="width:90px">หน่วย</th>' +
+    (pc ? '<th style="width:120px">ราคาต่อหน่วย (บาท)</th><th style="width:110px">รวม (บาท)</th>' : "") + '<th style="width:40px"></th></tr></thead><tbody>' +
+    MAT.rows.map(function (m, i) { return "<tr><td>" + (i + 1) + '</td><td><input class="inp" maxlength="150" value="' + attr(m.name) + '" placeholder="เช่น หลอดไฟ LED 18W" oninput="MAT.rows[' + i + '].name=this.value"></td><td><input class="inp" type="number" min="0" step="any" value="' + attr(m.qty) + '" oninput="MAT.rows[' + i + '].qty=this.value;matSums()"></td><td><input class="inp" maxlength="20" value="' + attr(m.unit) + '" placeholder="หลอด" oninput="MAT.rows[' + i + '].unit=this.value"></td>' +
+      (pc ? (pe ? '<td><input class="inp" type="number" min="0" step="any" data-matprice="' + i + '" value="' + attr(isFinite(matNum(m.price)) ? matNum(m.price) : "") + '" placeholder="0.00" oninput="MAT.rows[' + i + '].price=this.value;MAT.rows[' + i + '].bad=!!(this.validity&&this.validity.badInput);matSums()"></td>'
+        : '<td data-matprice="' + i + '"' + (matNum(m.price) === "" ? ' class="hint"' : "") + ">" + esc(matPriceTxt(m)) + "</td>") + '<td style="text-align:right" id="matSum' + i + '">' + esc(matSumTxt(m)) + "</td>" : "") +
+      '<td><button type="button" class="btn btn-ghost btn-sm" title="ลบแถว" onclick="matDel(' + i + ')">✕</button></td></tr>'; }).join("") +
+    (pc ? '<tr><td colspan="5" style="text-align:right"><b>รวมทั้งหมด</b></td><td style="text-align:right"><b id="matTotal">' + esc(matTotalTxt()) + "</b></td><td></td></tr>" : "") +
     "</tbody></table></div>" + (MAT.rows.length < MAT_MAX ? '<button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="matAdd()">+ เพิ่มรายการ</button>' : '<div class="hint">ได้สูงสุด ' + MAT_MAX + " รายการ (ตามช่องในใบส่งซ่อม)</div>") +
-    '<div class="hint" style="margin-top:4px">รายการนี้แสดงในใบส่งซ่อมและส่งเข้าทะเบียนคุมการแจ้งซ่อมให้พัสดุ · ราคาให้พัสดุกรอก · ช่างและพัสดุแก้ไขภายหลังได้ที่ปุ่ม "📦 รายการวัสดุ" (ทะเบียนคุมอัปเดตตาม)</div>';
+    '<div class="hint" style="margin-top:4px">' + esc(MAT_NOTE) + '</div>';
+}
+function matViewHTML() {
+  if (!MAT.rows.length) return '<div class="hint">ช่างยังไม่ได้ระบุรายการวัสดุ</div>';
+  return '<table class="simple" style="width:100%"><thead><tr><th>ที่</th><th>รายการ</th><th>จำนวน</th><th>ราคาต่อหน่วย (บาท)</th><th>รวม (บาท)</th></tr></thead><tbody>' +
+    MAT.rows.map(function (m, i) { return "<tr><td>" + (i + 1) + "</td><td>" + esc(m.name) + "</td><td>" + esc((m.qty + " " + m.unit).trim()) + "</td><td" + (matNum(m.price) === "" ? ' class="hint"' : "") + ">" + esc(matPriceTxt(m)) + '</td><td style="text-align:right">' + esc(matSumTxt(m)) + "</td></tr>"; }).join("") +
+    '<tr><td colspan="4" style="text-align:right"><b>รวมทั้งหมด</b></td><td style="text-align:right"><b>' + esc(matTotalTxt()) + "</b></td></tr></tbody></table>" + '<div class="hint" style="margin-top:4px">' + esc(MAT_NOTE) + "</div>";
 }
 function matRerender() { var w = $("matWrap"), s = $("modalSelect"); if (w) w.innerHTML = matEditorHTML(s ? s.value : (MAT && MAT.reason) || ""); }
 function matAdd() { if (MAT.rows.length < MAT_MAX) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matRerender(); }
 function matDel(i) { MAT.rows.splice(i, 1); if (!MAT.rows.length) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matRerender(); }
-/* null = มีแถวกรอกไม่ครบ · คงราคาเดิมตามตำแหน่ง (ฝั่งเซิร์ฟเวอร์ใช้ราคาเดิมอยู่แล้วสำหรับช่าง) */
+/* null = มีแถวกรอกไม่ครบ หรือราคาผิด (ข้อความใน MAT.err) · ราคาเก็บเป็นตัวเลขล้วน ว่างได้
+   คนที่ไม่มีสิทธิ์กรอกราคา: ส่งราคาเดิมกลับไป (ฐานข้อมูลใช้ราคาเดิมอยู่แล้ว) */
 function matCollect() {
-  var out = [], bad = false;
-  MAT.rows.forEach(function (m) { var n = String(m.name || "").trim(), q = String(m.qty || "").trim(), u = String(m.unit || "").trim();
-    if (!n && !q && !u) return; if (!n || !q || !(Number(q) > 0)) { bad = true; return; } out.push({ name: n, qty: (q + " " + u).trim(), price: m.price || "" }); });
+  var out = [], bad = false, can = matPriceCan(); MAT.err = "";
+  MAT.rows.forEach(function (m, i) { var n = String(m.name || "").trim(), q = String(m.qty || "").trim(), u = String(m.unit || "").trim();
+    if (!n && !q && !u) return; if (!n || !q || !(Number(q) > 0)) { bad = true; return; }
+    var p = matNum(m.price);
+    if (can && MAT.showPrice) {
+      if (m.bad || (p !== "" && !isFinite(p))) { if (!MAT.err) MAT.err = "ราคาต่อหน่วยแถวที่ " + (i + 1) + " ไม่ใช่ตัวเลข"; bad = true; return; }
+      if (p !== "" && p < 0) { if (!MAT.err) MAT.err = "ราคาต่อหน่วยแถวที่ " + (i + 1) + " ต้องไม่ติดลบ"; bad = true; return; }
+    } else if (p !== "" && !(isFinite(p) && p >= 0)) p = m.price;
+    out.push({ name: n, qty: (q + " " + u).trim(), price: p }); });
   return bad ? null : out;
 }
+function matErr(def) { return (MAT && MAT.err) || def; }
 function matCanEdit(r) { return !!r && (isAdmin() || r.iAmTech || canAct("warehouse")) && REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0 && ["tech_done", "warehouse_in_progress", "tech_final_repair"].indexOf(r.status) >= 0; }
 function matBtn(r) { return r && REASONS_RETURN_TO_TECH.indexOf(r.warehouseReason) >= 0 && r.status !== "cancelled" && (matCanEdit(r) || canAct("warehouse") || hasGroup("dispatcher")) ? "<button class=\"btn btn-ghost btn-sm\" onclick=\"openMatModal('" + r.id + "')\">📦 รายการวัสดุ</button>" : ""; }
 async function openMatModal(id) {
   var r = find(id); if (!r) return; var edit = matCanEdit(r);
-  MODAL = null; MAT = { id: id, rows: [], loaded: false, reason: r.warehouseReason };
+  MODAL = null; MAT = { id: id, rows: [], loaded: false, reason: r.warehouseReason, showPrice: true };
   $("modalRoot").innerHTML = '<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal-box" style="max-width:640px"><div class="modal-head"><h3>📦 รายการวัสดุ — ' + esc(r.requestNo) + '</h3><button class="modal-close" onclick="closeModal()" aria-label="ปิด">✕</button></div><div class="modal-body">' +
     '<p class="hint">' + esc(r.itemName) + " · เงื่อนไข: " + esc(r.warehouseReason) + (r.warehouseNo ? " · เลขพัสดุ " + esc(r.warehouseNo) : "") + "</p>" +
     '<div id="matWrap"><div class="hint">⏳ กำลังโหลด...</div></div><div id="modalMsg" class="msg" role="alert"></div>' +
@@ -1212,11 +1243,11 @@ async function openMatModal(id) {
   try { var info = await rpc("fix_print_get", { p_id: id }); MAT.rows = ((info.fields || {}).materials || []).map(function (m) { var q = matSplit(m.qty); return { name: m.name || "", qty: q.qty, unit: q.unit, price: m.price || "" }; }); } catch (e) { MAT.rows = []; }
   MAT.loaded = true; if (!$("matWrap")) return;
   if (edit) { if (!MAT.rows.length) MAT.rows.push({ name: "", qty: "", unit: "", price: "" }); matRerender(); }
-  else $("matWrap").innerHTML = MAT.rows.length ? '<table class="simple" style="width:100%"><thead><tr><th>ที่</th><th>รายการ</th><th>จำนวน</th><th>ราคา (บาท)</th></tr></thead><tbody>' + MAT.rows.map(function (m, i) { return "<tr><td>" + (i + 1) + "</td><td>" + esc(m.name) + "</td><td>" + esc((m.qty + " " + m.unit).trim()) + "</td><td>" + esc(m.price ? pfMoney(m.price) : "-") + "</td></tr>"; }).join("") + "</tbody></table>" : '<div class="hint">ช่างยังไม่ได้ระบุรายการวัสดุ</div>';
+  else $("matWrap").innerHTML = matViewHTML();
 }
 async function matSave() {
   var rows = matCollect(), bad = function (m) { $("modalMsg").textContent = m; };
-  if (rows === null) return bad("กรอกรายการวัสดุให้ครบ (ชื่อรายการ และจำนวน) หรือกด ✕ ลบแถวที่ไม่ใช้");
+  if (rows === null) return bad(matErr("กรอกรายการวัสดุให้ครบ (ชื่อรายการ และจำนวน) หรือกด ✕ ลบแถวที่ไม่ใช้"));
   if (!rows.length) return bad("ต้องมีรายการวัสดุอย่างน้อย 1 รายการ");
   $("modalOk").disabled = true;
   try { await rpc("fix_print_save", { p_id: MAT.id, p_fields: { materials: rows } }); } catch (e) { $("modalOk").disabled = false; return bad("บันทึกไม่สำเร็จ: " + errMsg(e)); }
@@ -1269,7 +1300,7 @@ async function modalConfirm() {
   if ($("modalNo") && !no) return bad("กรุณากรอกเลขที่");
   if ($("modalSelect") && !sel) return bad("กรุณาเลือกเงื่อนไข");
   if (t === "techSendWarehouse" && REASONS_RETURN_TO_TECH.indexOf(sel) >= 0) {
-    var mrows = matCollect(); if (mrows === null) return bad("กรอกรายการวัสดุให้ครบ (ชื่อรายการ และจำนวน) หรือกด ✕ ลบแถวที่ไม่ใช้");
+    var mrows = matCollect(); if (mrows === null) return bad(matErr("กรอกรายการวัสดุให้ครบ (ชื่อรายการ และจำนวน) หรือกด ✕ ลบแถวที่ไม่ใช้"));
     if (!mrows.length) return bad("กรุณาระบุรายการวัสดุและจำนวนที่จะขอ" + (sel === "จัดซื้อวัสดุ" ? "ซื้อ" : "เบิก") + " อย่างน้อย 1 รายการ");
     $("modalOk").disabled = true;
     try { await rpc("fix_print_save", { p_id: id, p_fields: { materials: mrows } }); } catch (e) { $("modalOk").disabled = false; return bad("บันทึกรายการวัสดุไม่สำเร็จ: " + errMsg(e)); }
