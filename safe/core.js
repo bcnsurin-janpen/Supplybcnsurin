@@ -11,7 +11,6 @@ function num(x) { if (x === '' || x === null || x === undefined) return null; va
 /* ปัดแบบเดียวกับ numeric ของ PostgreSQL (ครึ่งปัดออกจากศูนย์) */
 function round(x, d) { var p = Math.pow(10, d); return (x < 0 ? -1 : 1) * Math.round((Math.abs(x) + 1e-10) * p) / p; }
 function grid(p) { var w = num(p.width_m), d = num(p.depth_m); return w && d ? Math.max(2, Math.ceil(w / 2 - 1e-9) * Math.ceil(d / 2 - 1e-9)) : null; } // อย่างน้อย 2 จุดทุกพื้นที่
-function spotNeed(z1) { return z1 !== null && z1 >= 1000 ? 3 : 1; }
 function ring(z1) { return z1 > 10000 ? [2000, 600] : z1 > 5000 ? [1000, 400] : z1 > 2000 ? [600, 300] : [300, 200]; }
 var HEAT = { 'เบา': 34, 'ปานกลาง': 32, 'หนัก': 30 };
 
@@ -27,16 +26,15 @@ function calc(p, i, std) {
     else if (r.got < r.need || r.got < v.length) r.err = 'ขาดอีก ' + (Math.max(r.need, v.length) - r.got) + ' ค่า';
     if (!r.err) { r.ok = r.v1 >= s1 && r.v2 >= s2; r.why = r.ok ? '' : r.v1 < s1 && r.v2 < s2 ? 'both' : r.v1 < s1 ? 'avg' : 'min'; }
   } else if (p.kind === 'light_spot') {
-    /* z = จุดที่ 1, y = จุดที่ 2 ต้องผ่านทั้งสองจุด */
-    var sp = [i.z, i.y].map(function (q) { return [0, 1, 2].map(function (k) { return num((q || [])[k]); }); }), why = '';
-    r.need = spotNeed(sp[0][0]) + spotNeed(sp[1][0]); r.v1 = sp[0][0]; r.v2 = sp[1][0];
-    sp.forEach(function (z, k) {
-      var n = spotNeed(z[0]), g = z.slice(0, n).filter(function (x) { return x !== null; }).length, t = ring(z[0]); r.got += g;
-      if (z.some(function (x) { return x !== null && (x <= 0 || x > 100000); })) r.err = r.err || 'ค่าลักซ์ต้องมากกว่า 0 และไม่เกิน 100,000';
-      else if (g < n) r.err = r.err || (n === 3 ? 'จุดที่ ' + (k + 1) + ' ตั้งแต่ 1,000 ลักซ์ ต้องลงพื้นที่ 2 และ 3 ด้วย' : 'ยังไม่ได้ลงจุดที่ ' + (k + 1));
-      else if (z[0] < s1) why = 'z1'; else if (n === 3 && !(z[1] >= t[0] && z[2] >= t[1])) why = why || 'z23';
-    });
-    if (!r.err) { r.ok = !why; r.why = why; }
+    /* z = จุดที่ 1, y = จุดที่ 2 ตัดสินจากค่าเฉลี่ยของสองจุด */
+    var sp = [i.z, i.y].map(function (q) { return [0, 1, 2].map(function (k) { return num((q || [])[k]); }); }), a = sp[0][0], b = sp[1][0], hi = [];
+    r.v1 = a; r.v2 = b; r.need = 2; r.got = (a !== null) + (b !== null);
+    if (a !== null && b !== null) { r.avg = round((a + b) / 2, 2); if (r.avg >= 1000) hi = sp.filter(function (z) { return z[0] >= 1000; }); }
+    r.need += hi.length * 2; hi.forEach(function (z) { r.got += (z[1] !== null) + (z[2] !== null); });
+    if (sp.some(function (z) { return z.some(function (x) { return x !== null && (x <= 0 || x > 100000); }); })) r.err = 'ค่าลักซ์ต้องมากกว่า 0 และไม่เกิน 100,000';
+    else if (r.avg === undefined) r.err = 'ยังไม่ได้ลงจุดที่ ' + (a === null ? 1 : 2);
+    else if (r.got < r.need) r.err = 'ค่าเฉลี่ยถึง 1,000 ลักซ์ ต้องลงพื้นที่ 2 และ 3 ด้วย';
+    if (!r.err) { var t = ring(r.avg), me = function (k) { return round(hi.reduce(function (x, z) { return x + z[k]; }, 0) / hi.length, 2); }; r.ok = r.avg >= s1 && (!hi.length || me(1) >= t[0] && me(2) >= t[1]); r.why = r.ok ? '' : r.avg < s1 ? 'z1' : 'z23'; }
   } else if (p.kind === 'heat') {
     var st = 0, sw = 0, bad = false, miss = 0; r.need = (i.segs || []).length * 4;
     (i.segs || []).forEach(function (e) {
@@ -61,7 +59,7 @@ function calc(p, i, std) {
 /* ข้อความบอกจำนวนค่าที่ต้องลง ก่อนเริ่มกรอก */
 function needText(p) {
   if (p.kind === 'light_area') { var n = grid(p); return n ? 'ต้องลง ' + n + ' ค่า' : 'ใส่ขนาดห้องเพื่อดูจำนวนค่า'; }
-  if (p.kind === 'light_spot') return 'ต้องวัด 2 จุด (จุดที่ถึง 1,000 ลักซ์ ต้องลง 3 ค่า)';
+  if (p.kind === 'light_spot') return 'ต้องวัด 2 จุด ใช้ค่าเฉลี่ยตัดสิน';
   if (p.kind === 'heat') return 'ต้องลง 4 ค่าต่อช่วงงาน รวม 120 นาที';
   return 'ต้องลง 2 ค่าต่อพื้นที่ทำงาน';
 }
@@ -109,7 +107,7 @@ function report(topic, round, points, results, meters) {
     var A = pick('light_area'), S = pick('light_spot');
     if (A.length) h += '<p>๓. ผลการตรวจวัดสภาวะการทำงานเกี่ยวกับแสงสว่างแบบพื้นที่ (Area Measurement)</p>' + T('', [12, 19, 14, 10, 8, 14, 23], H2([['เวลาตรวจวัด'], ['พื้นที่ตรวจวัด<sup>๑</sup>'], ['ลักษณะงาน'], ['ผลการตรวจวัด (ลักซ์)', 'ค่าเฉลี่ยที่วัดได้', 'ค่าต่ำสุด'], ['ผลการประเมิน<sup>๒</sup><br>(ระบุว่าเป็นไปตามเกณฑ์/ไม่เป็นไปตามเกณฑ์)'], ['ข้อเสนอแนะ<br>และวิธีการปรับปรุงแก้ไข<sup>๓</sup>']]), A.map(function (p) { var r = L[p.id], x = s(p, r); return '<tr><td>' + at(r) + '</td><td>' + th(p.no) + ') ' + E(x.bld) + ' ชั้น ' + E(x.flr) + '<br>- ' + E(x.name) + '</td><td>' + E(x.work) + '</td><td class="c">' + (r ? n2(r.calc.v1) : '') + '</td><td class="c">' + (r ? n2(r.calc.v2) : '') + '</td><td class="c">' + res(r) + '</td><td>' + (r ? E(r.advice) : '') + '</td></tr>'; }).join(''));
     if (A.length) h += notes([N1, N2, N4]) + (S.length ? sign() : '');
-    if (S.length) h += '<p class="brk">๔. ผลการตรวจวัดสภาวะการทำงานเกี่ยวกับแสงสว่างแบบใช้สายตามองเฉพาะจุด (Spot Measurement)</p>' + T('', [12, 21, 17, 8, 8, 8, 12, 14], H2([['เวลาตรวจวัด'], ['ชื่อ – นามสกุล ของลูกจ้าง'], ['ลักษณะงาน/ลักษณะพื้นที่<sup>๑</sup>'], ['ค่าที่วัดได้ (ลักซ์)', 'พื้นที่ ๑'], ['ค่าความเข้มของแสงสว่างบริเวณพื้นที่โดยรอบ<sup>๒</sup> (ลักซ์)', 'พื้นที่ ๒', 'พื้นที่ ๓'], ['ผลการประเมิน<sup>๓</sup><br>(ระบุว่าเป็นไปตามเกณฑ์/ไม่เป็นไปตามเกณฑ์)'], ['ข้อเสนอแนะ<br>และวิธีการปรับปรุงแก้ไข<sup>๔</sup>']]), S.map(function (p) { var r = L[p.id], x = s(p, r), z = r ? r.input.z : [], y = r && r.input.y; return '<tr><td>' + at(r) + '</td><td>' + th(p.no) + ') ' + E(x.name) + (x.place ? '<br>- ' + E(x.position) : '') + '</td><td>' + E(x.work) + (x.place ? '<br>- ' + E(x.place) : '') + '</td>' + [0, 1, 2].map(function (k) { var b = y && (!k || num(z[k]) !== null || num(y[k]) !== null); return '<td class="c">' + (b ? '(๑) ' + (n2(z[k]) || '-') + '<br>(๒) ' + (n2(y[k]) || '-') : n2(z[k])) + '</td>'; }).join('') + '<td class="c">' + res(r) + '</td><td>' + (r ? E(r.advice) : '') + '</td></tr>'; }).join('')) + notes([N1, 'ค่าความเข้มของแสงสว่างบริเวณพื้นที่โดยรอบ กรณีความเข้มของแสงสว่างในบริเวณใช้สายตามองเฉพาะจุด (พื้นที่ ๑) มีความเข้มของแสงสว่างตั้งแต่ ๑,๐๐๐ ลักซ์', N2, N4]);
+    if (S.length) h += '<p class="brk">๔. ผลการตรวจวัดสภาวะการทำงานเกี่ยวกับแสงสว่างแบบใช้สายตามองเฉพาะจุด (Spot Measurement)</p>' + T('', [12, 21, 17, 8, 8, 8, 12, 14], H2([['เวลาตรวจวัด'], ['ชื่อ – นามสกุล ของลูกจ้าง'], ['ลักษณะงาน/ลักษณะพื้นที่<sup>๑</sup>'], ['ค่าที่วัดได้ (ลักซ์)', 'พื้นที่ ๑'], ['ค่าความเข้มของแสงสว่างบริเวณพื้นที่โดยรอบ<sup>๒</sup> (ลักซ์)', 'พื้นที่ ๒', 'พื้นที่ ๓'], ['ผลการประเมิน<sup>๓</sup><br>(ระบุว่าเป็นไปตามเกณฑ์/ไม่เป็นไปตามเกณฑ์)'], ['ข้อเสนอแนะ<br>และวิธีการปรับปรุงแก้ไข<sup>๔</sup>']]), S.map(function (p) { var r = L[p.id], x = s(p, r), z = r ? r.input.z : [], y = r && r.input.y; return '<tr><td>' + at(r) + '</td><td>' + th(p.no) + ') ' + E(x.name) + (x.place ? '<br>- ' + E(x.position) : '') + '</td><td>' + E(x.work) + (x.place ? '<br>- ' + E(x.place) : '') + '</td>' + [0, 1, 2].map(function (k) { var b = y && (!k || num(z[k]) !== null || num(y[k]) !== null); return '<td class="c">' + (b ? '(๑) ' + (n2(z[k]) || '-') + '<br>(๒) ' + (n2(y[k]) || '-') + (!k && r.calc.avg !== undefined ? '<br>เฉลี่ย ' + n2(r.calc.avg) : '') : n2(z[k])) + '</td>'; }).join('') + '<td class="c">' + res(r) + '</td><td>' + (r ? E(r.advice) : '') + '</td></tr>'; }).join('')) + notes([N1, 'ค่าความเข้มของแสงสว่างบริเวณพื้นที่โดยรอบ กรณีความเข้มของแสงสว่างในบริเวณใช้สายตามองเฉพาะจุด (พื้นที่ ๑) มีความเข้มของแสงสว่างตั้งแต่ ๑,๐๐๐ ลักซ์', N2, N4]);
 
   } else if (topic === 'ความร้อน') {
     h += T('', [26, 18, 16, 22, 12, 6], H(['เครื่องตรวจวัดระดับความร้อน (ชนิด/ประเภท)', 'ยี่ห้อ/รุ่น', 'หมายเลขเครื่อง (Serial Number)', 'มาตรฐานเครื่องตรวจวัด', 'วัน/เดือน/ปี (ปรับเทียบความถูกต้อง)', 'หมายเหตุ']), '<tr><td>๑) ' + E(m.type) + '</td><td>' + bm + '</td><td>' + esc(m.serial_no) + '</td><td>' + esc(m.standard) + '</td><td class="c">' + cal + '</td><td></td></tr>');
@@ -168,6 +166,6 @@ function criteria(points, today) {
 function dur(m) { m = Math.round(m); var a = Math.floor(m / 60), b = m % 60; return (a ? th(a) + ' ชั่วโมง' : '') + (a && b ? ' ' : '') + (b || !a ? th(b) + ' นาที' : ''); }
 function round2(x) { return round(x, 2); }
 var CSS = "body,.doc{font-family:'TH SarabunPSK','TH Sarabun New',Sarabun,sans-serif;font-size:16pt;line-height:1.12;color:#000}.doc p{margin:0}.doc .c{text-align:center}.doc .r{text-align:right}.doc .in{margin-left:24pt}.doc .dot{border-bottom:1px dotted #000}.doc table{border-collapse:collapse;width:100%}.doc .b{margin:4pt 0 6pt}.doc .b td,.doc .b th{border:1px solid #000;padding:1pt 4pt;vertical-align:middle;font-size:15pt}.doc .b th{font-weight:normal;text-align:center}.doc .b thead{display:table-header-group}.doc tr{page-break-inside:avoid}.doc .sg{margin-top:22pt}.doc .sg td{text-align:center;width:50%;vertical-align:top}.doc .sg tr{page-break-inside:avoid}.doc .nt{font-size:14pt}.doc .P{font-size:15pt}.doc .P .b td,.doc .P .b th{font-size:14pt}.doc .P .sg{margin-top:12pt}.doc sup,.doc sub{font-size:.65em;line-height:0}.doc .hs td,.doc .hs th{font-size:13pt;padding:1pt 2pt}.doc .brk{page-break-before:always}";
-g.SafCore = { KINDS: KINDS, lacks: lacks, spotNeed: spotNeed, TYPES: TYPES, calc: calc, grid: grid, ring: ring, num: num, round: round, needText: needText, ADV: ADV, esc: esc, th: th, dateTh: dateTh, bkk: bkk, latest: latest, report: report, criteria: criteria, basis: basis, CSS: CSS, HEAT: HEAT };
+g.SafCore = { KINDS: KINDS, lacks: lacks, TYPES: TYPES, calc: calc, grid: grid, ring: ring, num: num, round: round, needText: needText, ADV: ADV, esc: esc, th: th, dateTh: dateTh, bkk: bkk, latest: latest, report: report, criteria: criteria, basis: basis, CSS: CSS, HEAT: HEAT };
 if (typeof module !== 'undefined') module.exports = g.SafCore;
 })(typeof window !== 'undefined' ? window : globalThis);
