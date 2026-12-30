@@ -853,7 +853,7 @@ function viewJobDetail(id) {
   rpc("fix_history_of", { p_id: id }).then(function (h) {
     var box = $("histBox"); if (!box) return;
     if (!h.length) { box.textContent = "แสดงประวัติเฉพาะผู้ที่เกี่ยวข้องกับงานนี้"; return; }
-    var AL = { submit: "แจ้งซ่อม", assign: "มอบหมายงาน", precheck: "ตรวจสอบเบื้องต้น", writer_send: "ส่งซ่อม", tech_receive: "ช่างรับเรื่อง", tech_inspect: "ช่างตรวจสอบ", tech_repaired: "ช่างซ่อมเสร็จ", tech_send_wh: "ส่งพัสดุ", wh_start: "พัสดุรับเรื่อง", wh_complete: "พัสดุดำเนินการเสร็จ", veh_review: "งานยานพาหนะใส่ความเห็น/ส่งพัสดุ", veh_close: "พัสดุปิดงานซ่อมรถ (บันทึกประวัติรถ)", tech_final: "ช่างซ่อมขั้นสุดท้ายเสร็จ", edit: "แก้ไขข้อมูล", cancel: "ยกเลิก", delete: "ลบ" };
+    var AL = { submit: "แจ้งซ่อม", assign: "มอบหมายงาน", precheck: "ตรวจสอบเบื้องต้น", writer_send: "ส่งซ่อม", tech_receive: "ช่างรับเรื่อง", tech_inspect: "ช่างตรวจสอบ", tech_repaired: "ช่างซ่อมเสร็จ", tech_send_wh: "ส่งพัสดุ", wh_start: "พัสดุรับเรื่อง", wh_complete: "พัสดุดำเนินการเสร็จ", veh_review: "งานยานพาหนะใส่ความเห็น/ส่งพัสดุ", veh_close: "พัสดุปิดงานซ่อมรถ (บันทึกประวัติรถ)", tech_final: "ช่างซ่อมขั้นสุดท้ายเสร็จ", register_approve: "ปิดงานตามผล ผอ. อนุมัติ (ทะเบียนคุม)", edit: "แก้ไขข้อมูล", cancel: "ยกเลิก", delete: "ลบ" };
     box.className = ""; box.innerHTML = '<table class="simple"><thead><tr><th>เวลา</th><th>ผู้ทำ</th><th>การดำเนินการ</th><th>เหตุผล</th></tr></thead><tbody>' + h.map(function (x) { return "<tr><td>" + fmtDateTime(x.at) + "</td><td>" + esc(dash(x.by)) + "</td><td>" + esc(AL[x.action] || x.action) + "</td><td>" + esc(dash(x.reason)) + "</td></tr>"; }).join("") + "</tbody></table>";
   }).catch(function () { var box = $("histBox"); if (box) box.textContent = "โหลดประวัติไม่ได้"; });
 }
